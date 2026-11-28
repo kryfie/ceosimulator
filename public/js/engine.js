@@ -1,3 +1,4 @@
+import {projectSchedule} from './planning.js';
 import { VERSION,SAVE_SCHEMA,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,MODULES } from './data.js';
 import {clamp,money,rand,newLead,log,entry,spend,activeContracts,openInvoices,receivables,backlog,owed,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,monthOf,MarketAgent,CustomerAgent,HRAgent,RiskAgent,CFOAgent,MentorAgent,readiness} from './agents.js';
 export {ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,receivables,backlog,owed,activeContracts,openInvoices,monthOf,CFOAgent,MentorAgent,readiness};
@@ -121,6 +122,7 @@ export function endTurn(s,p=s.plan){
   if(!s.event?.resolved)return fail('Najpierw rozstrzygnij zdarzenie tygodnia.');
   const valid=updatePlan(s,p);if(!valid.ok)return valid;
   const previous=s.week;
+  const projected=projectSchedule(s,s.plan,null,1).rows[0];
   const staff=HRAgent.turn(s,s.plan);
   const done=CustomerAgent.deliver(s,s.plan,staff);
   CustomerAgent.collect(s,s.plan);CustomerAgent.expire(s);
@@ -129,7 +131,7 @@ export function endTurn(s,p=s.plan){
   s.monthOwnerHours+=worked;s.monthWeeks++;if(s.employment!=='fulltime')s.employmentWeeks++;
   let month=null;
   if(monthOf(s.week+1)!==monthOf(s.week))month=CFOAgent.closeMonth(s);
-  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,plan:{...s.plan}});
+  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,deliveryCapacity:projected.capacity,dueHours:projected.dueHours,shortfall:projected.shortfall,plan:{...s.plan}});
   change(s,'turn','end',{hours:worked});
   s.negativeStreak=s.companyCash<0||s.privateCash<0?s.negativeStreak+1:0;
   if(s.employment==='notice'&&s.week+1>=s.noticeUntil){s.employment='fulltime';s.noticeUntil=null;log(s,'Pełny etat we własnej firmie','Od kolejnego tygodnia masz więcej godzin biznesowych, ale brak pensji etatowej.','warn');}

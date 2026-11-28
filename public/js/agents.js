@@ -32,6 +32,12 @@ export const weeklyPayroll=s=>s.employees.reduce((a,e)=>a+e.pay,0);
 export const ownerCapacity=s=>Math.max(8,Math.round((s.employment==='fulltime'?40:s.ownerHours)*(s.energy<25?.7:s.energy<45?.85:1)-s.ownerPenalty));
 export const staffCapacity=s=>Math.max(0,Math.round(s.employees.reduce((a,e)=>a+e.hours*(.65+e.morale/200),0)-s.staffPenalty));
 export const efficiency=s=>clamp(1+s.efficiency+s.skills*.003,.75,1.8);
+export const staffEffectiveCapacity=(s,p)=>s.employees.length&&p.admin<Math.min(3,s.employees.length)?Math.round(staffCapacity(s)*.7):staffCapacity(s);
+export const deliveryCapacity=(s,p,staff=staffEffectiveCapacity(s,p))=>Math.round((p.delivery+staff)*efficiency(s));
+export function marketLeadEstimate(s,p){
+  const i=INDUSTRIES[s.industry],channelFactor=([1,1.08,.92][s.channel]||1)*(s.channel===0&&s.reputation>45?1.15:1);
+  return p.sales/3.5*i.demand*s.demand*channelFactor*(.78+s.skills/140+s.reputation/180);
+}
 export function newLead(s,forceSegment=null){
   if(s.leads.filter(l=>l.status==='open').length>=12)return null;
   const i=INDUSTRIES[s.industry];
@@ -53,8 +59,7 @@ export const MarketAgent={
     const seasonal=1+.13*Math.sin(s.week*2*Math.PI/26);
     const target=1+(seasonal-1)+between(s,-.07,.07)*d.volatility;
     s.demand=clamp(s.demand*.84+target*.16,.38,1.85);
-    const channelFactor=([1,1.08,.92][s.channel]||1)*(s.channel===0&&s.reputation>45?1.15:1);
-    const expected=plan.sales/3.5*i.demand*s.demand*channelFactor*(.78+s.skills/140+s.reputation/180);
+    const expected=marketLeadEstimate(s,plan);
     let count=Math.floor(expected)+(rand(s)<expected%1?1:0);
     if(s.reputation>55&&rand(s)<.24) count++;
     count=clamp(count,0,5);
@@ -97,12 +102,12 @@ export const CustomerAgent={
     delete c.expires;delete c.negotiated;
     this.startCycle(s,c);s.contracts.push(c);
     s.stats.signed++;
-    log(s,'Podpisano kontrakt',`${c.service}: ${c.price.toLocaleString('pl-PL')} zł${c.cycles>1?' / cykl × '+c.cycles:''}; termin realizacji T${c.deadline}.`,'good');
+    log(s,'Podpisano kontrakt',`${c.service} [${c.id}]: ${c.price.toLocaleString('pl-PL')} zł${c.cycles>1?' / cykl × '+c.cycles:''}; termin realizacji do końca T${c.deadline}.`,'good');
     return c;
   },
   deliver(s,plan,staff){
     for(const c of s.contracts)if(c.status==='scheduled'&&c.nextCycle<=s.week)this.startCycle(s,c);
-    let available=Math.round((plan.delivery+staff)*efficiency(s));
+    let available=deliveryCapacity(s,plan,staff);
     const original=available;
     for(const c of activeContracts(s).filter(c=>c.status==='active').sort((a,b)=>a.deadline-b.deadline)){
       const used=Math.min(c.remaining,available);c.remaining-=used;available-=used;
@@ -116,13 +121,13 @@ export const CustomerAgent={
         }
         s.stats.completed++;c.completedCycles++;
         s.reputation=clamp(s.reputation+(late?0:3),0,100);
-        log(s,'Zlecenie zrealizowane',`${c.service}: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.`,late?'warn':'good');
+        log(s,'Zlecenie zrealizowane',`${c.service} [${c.id}]: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.`,late?'warn':'good');
         if(c.cycle<c.cycles){c.cycle++;c.status='scheduled';c.nextCycle=s.week+1;c.remaining=c.hours;c.deadline=c.nextCycle+c.duration-1;}
         else c.status='complete';
       }else if(s.week>=c.deadline){
         c.late=true;c.lateWeeks++;
         s.reputation=clamp(s.reputation-2,0,100);s.stats.lateDeliveries++;
-        log(s,'Niedotrzymany termin',`${c.service}: pozostało ${c.remaining} h. Reputacja spada; możliwy rabat za opóźnienie.`,'warn');
+        log(s,'Niedotrzymany termin',`${c.service} [${c.id}]: termin do końca T${c.deadline}, pozostało ${c.remaining} h. Reputacja spada; możliwy rabat za opóźnienie.`,'warn');
         if(c.lateWeeks>=5){
           c.status='cancelled';if(c.advancePaid)entry(s,'Zwrot zaliczki · '+c.service,-c.advancePaid,{category:'refund'});
           s.stats.cancelled++;s.reputation=clamp(s.reputation-5,0,100);
@@ -155,8 +160,8 @@ export const CustomerAgent={
 export const HRAgent={
   turn(s,plan){
     const payroll=weeklyPayroll(s);if(payroll)spend(s,'Wynagrodzenia zespołu',payroll,'payroll');
-    let staff=staffCapacity(s);
-    if(s.employees.length && plan.admin<Math.min(3,s.employees.length)){staff=Math.round(staff*.7);log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
+    const staff=staffEffectiveCapacity(s,plan);
+    if(s.employees.length && plan.admin<Math.min(3,s.employees.length)){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
     for(const e of s.employees){e.morale=clamp(e.morale+(plan.admin>=2?1:-2),20,100);}
     return staff;
   },

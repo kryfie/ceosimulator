@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 — pulpit operacyjny
+- Plan nad ofertami, rzeczywiste moce realizacji, deficyt, podział czasu oraz czterotygodniowy harmonogram.
+- Prognozowane zapytania przy zmianie godzin sprzedaży i szybkie przesunięcie godzin na realizację.
+- Rozdzielenie zaakceptowanych warunków od szkicu negocjacji; blokada podpisu przy niewysłanej zmianie, dokładny tydzień terminu, prognoza wpływu na portfel.
+- Identyfikatory kontraktów i czytelniejsze terminy w dzienniku oraz informacje o niedoborze godzin w podsumowaniu tury.
+- Nowa, zwarta stylistyka panelu ekonomicznego i tabeli ofert.
+- Zgodność z zapisem v1.0 (schemat 1), niezmieniona ekonomia, telemetria i workflow.
+
 ## 1.0.0 — publiczna beta
 - 3 branże, 3 poziomy trudności plus ustawienia własne, 3 cele kariery.
 - 52 tygodnie, możliwość kontynuacji, 77 unikalnych zdarzeń biznesowych z trzema decyzjami, opóźnione konsekwencje.

@@ -1,6 +1,23 @@
-# CEO Simulator — Od etatu do firmy (v1.0.0)
+# CEO Simulator — Od etatu do firmy (v1.1.0)
 
 Publiczna, przeglądarkowa gra strategiczno-ekonomiczna po polsku. Projekt oparty na praktycznej Akademii Przedsiębiorcy: przez 52 tury (12 miesięcy modelowych) gracz zarządza firmą, negocjuje, podejmuje ryzyko, pracuje z klientami i rozdziela budżet prywatny od firmowego. Nie ma płatnych API ani obowiązkowego konta.
+
+## Aktualizacja z 1.0 do 1.1
+
+- W ustawieniach gry wyeksportuj zapis na wszelki wypadek.
+- Rozpakuj ZIP i podmień pliki w tym samym repozytorium. Zachowaj katalog `.github`, obecne ustawienia projektu Cloudflare, powiązanie D1 i sekrety. Plik `wrangler.example.toml` jest przykładem, nie zastępuje Twojej konfiguracji.
+- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapis v1.0 i będzie go zapisywać jako v1.1. Dotychczas zawarte umowy zachowują terminy i stan. Nie potrzeba nowej migracji D1.
+- Workflow testów i raportowania pozostały bez zmian. Jeśli raportowanie było skonfigurowane, kolejne raporty obejmą także v1.1.
+
+### Pulpit operacyjny
+
+Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglone (godziny realizacji właściciela + efektywna praca zespołu) × wydajność. Przy niewystarczającym czasie administracji zespół ponosi 30% kary. Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura faktycznie zaczyna z domyślnym zbalansowanym planem.
+
+Zmiana godzin sprzedaży aktualizuje szacowaną liczbę nowych ofert, zależną od obecnego popytu, wiedzy, reputacji, kanału i wolnych miejsc. Losowe zmiany popytu oraz zmiany reputacji podczas realizacji mogą przesunąć wynik. W razie niedoboru przycisk przesuwa najpierw wolne godziny, następnie niezbędną część sprzedaży do realizacji, bez nadpisywania innych zajęć.
+
+### Negocjacje i terminy
+
+Jeśli w T3 podpiszesz kontrakt na 1 tydzień, termin upływa z końcem T3; na 3 tygodnie — z końcem T5. Termin zapłaty reszty liczy się od faktycznego wykonania, nie od podpisania. W formularzu negocjacji edycja pól jest tylko szkicem. Wyślij kontrpropozycję, sprawdź odpowiedź klienta i dopiero potem podpisz. Podpisanie jest niedostępne, dopóki zmieniony szkic nie zostanie wysłany lub cofnięty. Ryzyko przeciążenia nie blokuje podpisania zaakceptowanych warunków: to wybór strategiczny.
 
 ## 1. Uruchom grę lokalnie
 

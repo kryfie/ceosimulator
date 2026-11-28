@@ -4,7 +4,7 @@ const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const str=x=>typeof x==='string';
 const check=(assert,msg)=>{if(!assert)throw new Error(msg);};
-export function serialize(s){return JSON.stringify({format:'CEO_SIMULATOR',schema:SAVE_SCHEMA,version:VERSION,savedAt:new Date().toISOString(),state:s});}
+export function serialize(s){return JSON.stringify({format:'CEO_SIMULATOR',schema:SAVE_SCHEMA,version:VERSION,savedAt:new Date().toISOString(),state:{...s,version:VERSION}});}
 export function parseSave(raw){
   check(typeof raw==='string'&&raw.length<=8000000,'Plik jest zbyt duży.');
   let doc;try{doc=JSON.parse(raw);}catch{throw new Error('To nie jest prawidłowy plik JSON.');}
