@@ -1,0 +1,31 @@
+name: Weekly Game Analyst
+on:
+  schedule:
+    - cron: '15 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GAME_URL: ${{ vars.GAME_URL }}
+      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+    steps:
+      - name: Generate private report in D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${GAME_URL:-}" || -z "${ADMIN_TOKEN:-}" ]]; then
+            echo "::notice::Configure GAME_URL (repository variable) and ADMIN_TOKEN (repository secret) first."
+            exit 0
+          fi
+          if [[ "$GAME_URL" != https://* ]]; then
+            echo "::error::GAME_URL must be HTTPS."
+            exit 1
+          fi
+          curl --silent --show-error --fail --max-time 60 -X POST \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            "${GAME_URL%/}/api/admin/report" -o /dev/null
+          echo "Weekly report generated privately. Download it in /admin.html."
