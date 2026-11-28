@@ -1,23 +1,45 @@
-# CEO Simulator — Od etatu do firmy (v1.1.0)
+# CEO Simulator — Od etatu do firmy (v1.2.0)
 
 Publiczna, przeglądarkowa gra strategiczno-ekonomiczna po polsku. Projekt oparty na praktycznej Akademii Przedsiębiorcy: przez 52 tury (12 miesięcy modelowych) gracz zarządza firmą, negocjuje, podejmuje ryzyko, pracuje z klientami i rozdziela budżet prywatny od firmowego. Nie ma płatnych API ani obowiązkowego konta.
 
-## Aktualizacja z 1.0 do 1.1
+## Aktualizacja z 1.0 lub 1.1 do 1.2
 
 - W ustawieniach gry wyeksportuj zapis na wszelki wypadek.
 - Rozpakuj ZIP i podmień pliki w tym samym repozytorium. Zachowaj katalog `.github`, obecne ustawienia projektu Cloudflare, powiązanie D1 i sekrety. Plik `wrangler.example.toml` jest przykładem, nie zastępuje Twojej konfiguracji.
-- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapis v1.0 i będzie go zapisywać jako v1.1. Dotychczas zawarte umowy zachowują terminy i stan. Nie potrzeba nowej migracji D1.
-- Workflow testów i raportowania pozostały bez zmian. Jeśli raportowanie było skonfigurowane, kolejne raporty obejmą także v1.1.
+- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapisy v1.0 i v1.1 i będzie je zapisywać jako v1.2. Dotychczasowe umowy zachowują terminy, liczbę cykli i stan. Stare cykle nadal zaczynają się tydzień po wykonaniu poprzedniego; nie są zamieniane na umowy bezterminowe. Nie potrzeba nowej migracji D1.
+- Workflow testów i raportowania pozostały bez zmian. Jeśli raportowanie było skonfigurowane, kolejne raporty obejmą również nowe, ograniczone kody decyzji v1.2.
 
 ### Pulpit operacyjny
 
-Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglone (godziny realizacji właściciela + efektywna praca zespołu) × wydajność. Przy niewystarczającym czasie administracji zespół ponosi 30% kary. Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura faktycznie zaczyna z domyślnym zbalansowanym planem.
+Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglone (godziny realizacji właściciela + efektywna praca zespołu) × wydajność. Przy niewystarczającym czasie administracji zespół ponosi 30% kary. Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura zachowuje ostatni przydział (w tym nadgodziny i wolny czas). Jeżeli limit się zmniejszy, przydziały są proporcjonalnie skracane; jeśli wzrośnie, dodatkowe godziny pozostają wolne. Zużyte godziny administracji nie mogą być odebrane w bieżącej turze.
 
 Zmiana godzin sprzedaży aktualizuje szacowaną liczbę nowych ofert, zależną od obecnego popytu, wiedzy, reputacji, kanału i wolnych miejsc. Losowe zmiany popytu oraz zmiany reputacji podczas realizacji mogą przesunąć wynik. W razie niedoboru przycisk przesuwa najpierw wolne godziny, następnie niezbędną część sprzedaży do realizacji, bez nadpisywania innych zajęć.
 
 ### Negocjacje i terminy
 
 Jeśli w T3 podpiszesz kontrakt na 1 tydzień, termin upływa z końcem T3; na 3 tygodnie — z końcem T5. Termin zapłaty reszty liczy się od faktycznego wykonania, nie od podpisania. W formularzu negocjacji edycja pól jest tylko szkicem. Wyślij kontrpropozycję, sprawdź odpowiedź klienta i dopiero potem podpisz. Podpisanie jest niedostępne, dopóki zmieniony szkic nie zostanie wysłany lub cofnięty. Ryzyko przeciążenia nie blokuje podpisania zaakceptowanych warunków: to wybór strategiczny.
+
+### Umowy i zarządzanie zleceniami (1.2)
+
+Nowe oferty mają jawny typ umowy:
+- Jednorazowa — kończy się po wykonaniu usługi.
+- Tygodniowa — cztery cykle, po jednym na tydzień.
+- Abonament 4-tygodniowy — trzy cykle, planowany kolejny start co cztery tygodnie.
+- Bezterminowa — cykl co cztery tygodnie, do wypowiedzenia lub rozwiązania.
+
+Cztery tygodnie to uproszczony okres umowny, nie miesiąc kalendarzowy. Zaliczka i koszt bezpośredni księgowane są na początku każdego cyklu, faktura za resztę po wykonaniu. Jeżeli wykonanie się opóźni, następny cykl zaczyna najwcześniej w kolejnym tygodniu; cykle nie nakładają się. Prognoza portfela w ofercie cyklicznej obejmuje 12 tygodni i nie gwarantuje wpłat.
+
+Kliknij **Kontrakty → Zarządzaj** przy konkretnej umowie. Dla aktywnego cyklu możesz negocjować nowy termin raz (1–3 tygodnie od późniejszej z dat: aktualnej tury i dotychczasowego terminu; w razie zgody rabat 5% za cykl). Podwykonawca realizuje wybrany zakres od razu, płatny 68% modelowej stawki godzinowej kontraktu; łączny limit 24 h na firmę i turę. Rozliczenie zakończonej pracy następuje przy końcu tury. Wypowiedzenie umów cyklicznych trwa cztery tygodnie od aktualnej tury (włącznie), bez kary, ale nie zwalnia z ukończenia rozpoczętych cykli. Porozumienie stron wymaga zgody klienta, opłaty 5% ceny cyklu i ewentualnego zwrotu zaliczki. Zerwanie natychmiastowe kosztuje 15% ceny cyklu, zwrot aktualnej zaliczki (tylko aktywny cykl) i 8 pkt reputacji. Faktury za wcześniejsze wykonane cykle nie znikają. Automatyczna rezygnacja klienta przy pięciu spóźnionych tygodniach nadal obowiązuje.
+
+**Faktury → Przypomnij…**: masz wybór własnego kontaktu (1 h zaplanowanej administracji, 45% szans natychmiastowej wpłaty, maks. 8 własnych kontaktów tygodniowo) lub zewnętrznej obsługi (40 zł, 60% szans). Nie można ponawiać kontaktu dla tej samej faktury w tej samej turze. Zużyte godziny nie liczą się jako czas koordynacji zespołu.
+
+### Koszty i edukacja
+
+W Finansach panel struktury kosztów pokazuje, co już zaksięgowano i jakie ryczałtowe wydatki zostaną naliczone na koniec miesiąca. Składki/opłaty i podatek są **fikcyjnymi uproszczeniami**, a nie odwzorowaniem polskich przepisów. Wartość kosztów stałych domyślnie pozostaje taka sama — rozbito ją na przejrzyste kategorie.
+
+**Ustaw budżet…** umożliwia wybór jakości materiałów, zaplecza firmy i płatnego marketingu. Każda decyzja wpływa na powiązany parametr (koszt nowych zleceń, reputacja, wydajność, spodziewana sprzedaż lub koszt miesięczny). Zmiany zaczynają działać od następnego miesiąca; wcześniej zawarte umowy zachowują cenę, koszt i jakość oferty. To zapobiega wykorzystywaniu drogich usług w trakcie miesiąca i unikaniu kosztu na koniec.
+
+W Ustawieniach wybierz tryb informacji zwrotnej: **Przedsiębiorca** (domyślnie): dane, skutki i raport po miesiącu; **Akademia**: dodatkowe podpowiedzi; **Weteran**: brak porad mentora. Tryby nie zmieniają ekonomii ani poziomu trudności. Raport miesiąca wykorzystuje dane z zakończonych tur; starsze zapisy bez zarejestrowanych mocy nie są uzupełniane fikcyjnymi liczbami.
 
 ## 1. Uruchom grę lokalnie
 

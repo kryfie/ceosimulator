@@ -1,10 +1,10 @@
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export const SAVE_SCHEMA = 1;
 export const INDUSTRIES = {
   digital: {
     name: 'Agencja cyfrowa', icon: '◈', desc: 'Strony WWW, AI i automatyzacje. Niski kapitał startowy, duża konkurencja, możliwość abonamentów.',
     setup: 400, overhead: 300, rate: 130, costRatio: .10, demand: 1.1, minHours: 12,
-    services: ['Strona firmowa', 'Automatyzacja procesu', 'Audyt cyfrowy', 'Miesięczna obsługa IT', 'Integracja systemów'],
+    services: ['Strona firmowa', 'Automatyzacja procesu', 'Audyt cyfrowy', 'Obsługa IT', 'Integracja systemów'],
     channels: ['Polecenia i networking', 'Kontakt bezpośredni', 'Treści edukacyjne'],
     equipment: 'Licencje i zestaw narzędzi AI', upgrade: 2200,
   },
@@ -18,7 +18,7 @@ export const INDUSTRIES = {
   cleaning: {
     name: 'Firma sprzątająca', icon: '✦', desc: 'Sprzątanie mieszkań i biur. Stałe kontrakty, koszty środków i presja czasu.',
     setup: 700, overhead: 420, rate: 105, costRatio: .18, demand: 1.18, minHours: 8,
-    services: ['Sprzątanie mieszkania', 'Obsługa biura', 'Sprzątanie po remoncie', 'Stały kontrakt B2B', 'Mycie okien'],
+    services: ['Sprzątanie mieszkania', 'Obsługa biura', 'Sprzątanie po remoncie', 'Obsługa klienta', 'Mycie okien'],
     channels: ['Lokalne polecenia', 'Współpraca z administratorami', 'Ogłoszenia lokalne'],
     equipment: 'Profesjonalny sprzęt i wózek', upgrade: 2600,
   }

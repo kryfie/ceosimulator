@@ -52,10 +52,35 @@ test('UI handlers render setup, create a game, resolve event, accept a contract,
   await click('reset-proposal',{id:saved.leads[0].id});
   assert.equal(elements['#accept-contract'].disabled,false);
   assert.equal(Number(negotiation.values.duration),originalDuration);
-  await click('accept',{id:saved.leads[0].id});await click('end-turn');assert.match(elements['#header-state'].innerHTML,/Tydzień 2 \/ 52/);
+  await click('accept',{id:saved.leads[0].id});
+  const c=JSON.parse(store.get('ceo-simulator-save-v1')).state.contracts[0];
+  await click('nav',{tab:'contracts'});assert.match(html,/Jednorazowy · bez odnowienia/);assert.match(html,/Zarządzaj/);
+  await click('manage-contract',{id:c.id});assert.match(dialogHtml,/Podwykonawca/);assert.match(dialogHtml,/Natychmiastowe zerwanie/);
+  await click('subcontract-dialog',{id:c.id});assert.match(dialogHtml,/id="subcontract"/);
+  listeners.submit({target:{id:'subcontract',dataset:{id:c.id},values:{hours:'1'}},preventDefault(){}});
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.contracts[0].remaining,c.remaining-1);
+  await click('nav',{tab:'finance'});assert.match(html,/Struktura kosztów/);assert.match(html,/Składki i opłaty modelowe/);
+  await click('cost-dialog');assert.match(dialogHtml,/Budżet na kolejny miesiąc/);
+  await click('policy-select',{key:'marketing',value:'premium'});assert.match(dialogHtml,/Wybrano/);
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.pendingPolicies.marketing,'premium');
+  await click('close-dialog');
+  await click('nav',{tab:'settings'});assert.match(html,/Tryb informacji zwrotnej/);
+  listeners.change({target:{id:'mentor-mode',value:'veteran',closest:()=>null}});
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.mentorMode,'veteran');
+  await click('nav',{tab:'dashboard'});
+  for(const k of ['sales','delivery','learning','admin','rest'])plan.values[k]=String(k==='admin'?2:0);
+  listeners.input({target:{closest:q=>q==='#plan'?plan:null}});
+  await click('end-turn');
+  const after=JSON.parse(store.get('ceo-simulator-save-v1')).state;assert.equal(after.plan.admin,2);assert.equal(after.plan.sales,0);assert.equal(after.subcontractUsed,0);assert.match(elements['#header-state'].innerHTML,/Tydzień 2 \/ 52/);
   await click('close-dialog');
   for(const tab of ['market','contracts','finance','team','academy','log','settings']){await click('nav',{tab});assert.match(html,/<main class="main">/);assert.ok(html.length>1500);}
-  await click('home');assert.match(html,/Kontynuuj rozgrywkę/);await click('resume');assert.match(elements['#header-state'].innerHTML,/Tydzień 2 \/ 52/);
+  await click('home');assert.match(html,/Kontynuuj rozgrywkę/);const envelope=JSON.parse(store.get('ceo-simulator-save-v1'));
+  envelope.state.invoices.push({id:'F888',contractId:c.id,service:'Test',amount:400,original:400,due:2,firstDue:2,status:'open',reliability:.9,delays:0});
+  store.set('ceo-simulator-save-v1',JSON.stringify(envelope));
+  await click('resume');assert.match(elements['#header-state'].innerHTML,/Tydzień 2 \/ 52/);
+  await click('nav',{tab:'contracts'});assert.match(html,/Przypomnij…/);await click('invoice-dialog',{id:'F888'});assert.match(dialogHtml,/Telefon lub e-mail/);assert.match(dialogHtml,/45%/);
+  await click('followup',{id:'F888',method:'manual'});assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.adminUsed,1);
+
   assert.ok(store.has('ceo-simulator-backup-v1'));
   await click('nav',{tab:'settings'});assert.match(html,/Eksportuj zapis/);
  }finally{globalThis.FormData=OriginalFormData;}

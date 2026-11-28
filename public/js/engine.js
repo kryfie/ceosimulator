@@ -1,3 +1,5 @@
+import {contractKind,recurring,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,serviceName} from './contracts.js';
+import {POLICIES,DEFAULT_POLICIES,adminUsed,adminRemaining,policyChoice,mentorMode,MENTOR_MODES} from './policies.js';
 import {projectSchedule} from './planning.js';
 import { VERSION,SAVE_SCHEMA,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,MODULES } from './data.js';
 import {clamp,money,rand,newLead,log,entry,spend,activeContracts,openInvoices,receivables,backlog,owed,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,monthOf,MarketAgent,CustomerAgent,HRAgent,RiskAgent,CFOAgent,MentorAgent,readiness} from './agents.js';
@@ -19,7 +21,7 @@ export function newGame(opts={}){
   const living=difficulty==='custom'?n(opts.living,500,30000,d.living):d.living;
   const investment=difficulty==='custom'?n(opts.investment,i.setup,savings,Math.max(i.setup,Math.round(savings*.35))):Math.max(i.setup,Math.min(14000,Math.round(savings*.35)));
   let seed=n(opts.seed,1,4294967295,Math.floor(Math.random()*4294967294)+1);
-  const s={schema:SAVE_SCHEMA,version:VERSION,id:uuid(),seed,rng:seed,seq:0,week:1,horizon:52,status:'playing',reason:null,industry,difficulty,goal:Object.hasOwn(GOALS,opts.goal)?opts.goal:'survival',name:String(opts.name||i.name).trim().slice(0,50)||i.name,companyCash:0,privateCash:savings,salary,living,employment:salary>0?'employed':'fulltime',noticeUntil:null,ownerHours:difficulty==='custom'?n(opts.ownerHours,8,30,d.ownerHours):d.ownerHours,energy:78,reputation:d.rep,skills:d.skills,demand:1,costMod:0,overheadMod:0,efficiency:0,shield:0,ownerPenalty:0,staffPenalty:0,channel:0,plan:null,monthOwnerHours:0,monthWeeks:0,employmentWeeks:0,monthDraws:0,negativeStreak:0,
+  const s={schema:SAVE_SCHEMA,version:VERSION,id:uuid(),seed,rng:seed,seq:0,week:1,horizon:52,status:'playing',reason:null,industry,difficulty,goal:Object.hasOwn(GOALS,opts.goal)?opts.goal:'survival',name:String(opts.name||i.name).trim().slice(0,50)||i.name,companyCash:0,privateCash:savings,salary,living,employment:salary>0?'employed':'fulltime',noticeUntil:null,ownerHours:difficulty==='custom'?n(opts.ownerHours,8,30,d.ownerHours):d.ownerHours,energy:78,reputation:d.rep,skills:d.skills,demand:1,costMod:0,overheadMod:0,efficiency:0,shield:0,ownerPenalty:0,staffPenalty:0,channel:0,plan:null,adminUsed:0,subcontractUsed:0,policies:{...DEFAULT_POLICIES},pendingPolicies:{},mentorMode:'entrepreneur',monthOwnerHours:0,monthWeeks:0,employmentWeeks:0,monthDraws:0,negativeStreak:0,
     leads:[],contracts:[],invoices:[],employees:[],pending:[],seenEvents:[],lastEvent:null,event:null,ledger:[],log:[],decisions:[],history:[],months:[],achievements:[],upgrades:[],stats:{signed:0,completed:0,hired:0,paid:0,defaults:0,delayedPayments:0,lateDeliveries:0,cancelled:0,expired:0,negotiations:0},createdAt:new Date().toISOString()};
   entry(s,'Kapitał startowy',-investment,{account:'private',category:'transfer'});
   entry(s,'Kapitał wniesiony do firmy',investment,{category:'transfer'});
@@ -34,13 +36,74 @@ const fail=message=>({ok:false,message});
 const change=(s,type,code,extra={})=>s.decisions.push({week:s.week,type,code,...extra});
 export function act(s,type,payload={}){
   if(s.status!=='playing')return fail('Rozgrywka jest zakończona. Wznów kampanię lub rozpocznij nową.');
-  if(type==='event')return RiskAgent.resolve(s,Number(payload.index));
+  if(type==='event'){
+    const r=RiskAgent.resolve(s,Number(payload.index));
+    if(r.ok&&s.plan&&planTotal(s.plan)>ownerCapacity(s)+(s.plan.overtime?10:0)){
+      const before=planTotal(s.plan);s.plan=fitPlan(s);log(s,'Skorygowano plan czasu','Limit czasu się zmniejszył: '+before+' → '+planTotal(s.plan)+' h.','warn');
+      r.message+=' Plan został proporcjonalnie skrócony.';
+    }
+    return r;
+  }
   if(type==='accept'||type==='reject'||type==='negotiate'){
     const l=s.leads.find(x=>x.id===payload.id&&x.status==='open');
     if(!l)return fail('Oferta nie jest już dostępna.');
     if(type==='accept'){CustomerAgent.accept(s,l);change(s,'contract','accepted',{segment:l.segment});checkAchievements(s);return ok('Podpisano kontrakt. Zaliczka i koszt realizacji uwzględnione w kasie.','accepted');}
     if(type==='reject'){l.status='rejected';change(s,'contract','rejected',{segment:l.segment});log(s,'Odrzucono ofertę',l.service);return ok('Oferta odrzucona.','rejected');}
     const result=CustomerAgent.negotiate(s,l,payload);if(result.ok){s.stats.negotiations++;change(s,'negotiate',result.code,{segment:l.segment});}return result;
+  }
+  if(['extend_contract','subcontract','notice_contract','mutual_end','break_contract'].includes(type)){
+    const c=activeContracts(s).find(x=>x.id===payload.id);
+    if(!c)return fail('Brak aktywnego kontraktu.');
+    const label=serviceName(c)+' ['+c.id+']';
+    if(type==='extend_contract'){
+      const weeks=Number(payload.weeks);
+      if(c.status!=='active'||c.remaining<=0||c.extensionUsed||![1,2,3].includes(weeks))return fail('Przedłużenie jest dostępne raz na aktywny cykl i dotyczy 1–3 tygodni.');
+      c.extensionUsed=true;
+      if(rand(s)<extensionChance(s,c,weeks)){
+        c.deadline=Math.max(s.week,c.deadline)+weeks;c.late=false;c.lateWeeks=0;c.cycleDiscount=Math.max(c.cycleDiscount||0,.05);
+        log(s,'Uzgodniono nowy termin',label+' · do końca T'+c.deadline+' · rabat 5% za ten cykl.','warn');
+        change(s,'contract','extension_agreed');return ok('Klient przyjął termin do końca T'+c.deadline+' z rabatem 5%.');
+      }
+      log(s,'Przedłużenie odrzucone',label+' · pierwotny termin bez zmian.','warn');change(s,'contract','extension_refused');return ok('Klient odmówił. Obowiązuje dotychczasowy termin.');
+    }
+    if(type==='subcontract'){
+      const hours=Number(payload.hours);
+      if(c.status!=='active'||!Number.isInteger(hours)||hours<1||hours>c.remaining||hours>subcontractAvailable(s))return fail('Podaj liczbę godzin w zakresie pozostałej pracy i dostępności podwykonawców.');
+      const cost=subcontractCost(c,hours);
+      if(cost>s.companyCash)return fail('Brak środków na podwykonawcę.');
+      spend(s,'Podwykonawca · '+label,cost,'subcontract');c.remaining-=hours;s.subcontractUsed=(s.subcontractUsed||0)+hours;
+      log(s,'Zlecono pracę podwykonawcy',label+' · '+hours+' h za '+cost+' zł. Rozliczenie cyklu na koniec tygodnia.','info');
+      change(s,'contract','subcontract',{hours});return ok('Podwykonawca wykonał '+hours+' h. Koszt '+cost+' zł; rozliczenie cyklu przy zakończeniu tygodnia.');
+    }
+    if(type==='notice_contract'){
+      if(!recurring(c)||c.noticeEnd!=null)return fail('Wypowiedzenie jest dostępne dla niezwypowiedzianych umów cyklicznych.');
+      c.noticeEnd=s.week+4;
+      if(c.status==='scheduled'&&c.nextCycle>=c.noticeEnd){c.status='complete';c.remaining=0;}
+      log(s,'Wypowiedzenie kontraktu',label+' · ostatni możliwy start cyklu T'+(c.noticeEnd-1)+'. Rozpoczęte cykle trzeba ukończyć.','warn');
+      change(s,'contract','notice');return ok('Wypowiedzenie: do końca T'+(c.noticeEnd-1)+'. Rozpoczęte cykle pozostają do wykonania.');
+    }
+    const mutual=type==='mutual_end',fee=mutual?agreementFee(c):breakFee(c),refund=cancellationRefund(c);
+    if(mutual&&c.agreementOffered)return fail('Propozycja rozwiązania tego cyklu została już złożona.');
+    if(s.companyCash<fee+refund)return fail('Brak środków na zwrot zaliczki i rekompensatę.');
+    if(mutual){
+      c.agreementOffered=true;
+      if(rand(s)>=agreementChance(s,c)){log(s,'Klient nie zgodził się na rozwiązanie',label+' · umowa nadal wiąże.','warn');change(s,'contract','agreement_refused');return ok('Klient nie wyraził zgody. Kontrakt pozostaje aktywny.');}
+    }
+    if(refund)entry(s,'Zwrot zaliczki · '+label,-refund,{category:'refund'});
+    spend(s,(mutual?'Rekompensata · ':'Kara umowna · ')+label,fee,'contract_exit');
+    c.status='cancelled';c.remaining=0;c.endReason=mutual?'agreement':'breach';
+    s.stats.cancelled++;s.reputation=clamp(s.reputation-(mutual?1:8),0,100);
+    log(s,mutual?'Rozwiązano za porozumieniem':'Zerwano kontrakt',label+' · zwrot '+refund+' zł, opłata '+fee+' zł. Wcześniejsze faktury pozostają.','warn');
+    change(s,'contract',mutual?'agreement':'breach');return ok('Kontrakt zakończony. Rozliczono zwrot i opłatę.');
+  }
+  if(type==='set_policy'){
+    const key=payload.key,value=payload.value;
+    if(!Object.hasOwn(POLICIES,key)||!Object.hasOwn(POLICIES[key].options,value))return fail('Nieprawidłowa polityka kosztowa.');
+    s.pendingPolicies={...(s.pendingPolicies||{})};
+    if(value===policyChoice(s,key))delete s.pendingPolicies[key];else s.pendingPolicies[key]=value;
+    change(s,'policy',key+'_'+value);
+    log(s,'Plan budżetu na kolejny miesiąc',POLICIES[key].name+' · '+POLICIES[key].options[value].label,'info');
+    return ok('Zapisano wybór na następny miesiąc modelowy. Do końca bieżącego miesiąca obowiązują obecne warunki.');
   }
   if(type==='transfer'){
     const amount=money(Number(payload.amount));
@@ -89,10 +152,17 @@ export function act(s,type,payload={}){
     if(!i)return fail('Nie ma takiej otwartej faktury.');
     if(i.firstDue>s.week)return fail('Termin płatności jeszcze nie nadszedł.');
     if(i.lastFollowup===s.week)return fail('Już wysłano przypomnienie w tym tygodniu.');
-    if(s.companyCash<40)return fail('Brak 40 zł na koszt obsługi.');
-    spend(s,'Obsługa przypomnienia o płatności',40);i.lastFollowup=s.week;
-    if(rand(s)<.60){entry(s,'Odzyskana wpłata · '+i.service,i.amount,{category:'payment'});i.amount=0;i.status='paid';i.paidWeek=s.week;s.stats.paid++;log(s,'Odzyskana należność',i.service,'good');change(s,'finance','followup_paid');return ok('Przypomnienie przyniosło skutek.');}
-    i.due=s.week+1;change(s,'finance','followup_delayed');return ok('Klient prosi o kolejny tydzień.');
+    const manual=payload.method==='manual';
+    if(manual){
+      if(adminRemaining(s)<1||adminUsed(s)>=8)return fail('Brak wolnej godziny administracji lub wykorzystano limit 8 kontaktów w tygodniu.');
+      s.adminUsed=adminUsed(s)+1;
+    }else{
+      if(s.companyCash<40)return fail('Brak 40 zł na koszt obsługi.');
+      spend(s,'Obsługa przypomnienia o płatności',40);
+    }
+    i.lastFollowup=s.week;
+    if(rand(s)<(manual?.45:.60)){entry(s,'Odzyskana wpłata · '+i.service,i.amount,{category:'payment'});i.amount=0;i.status='paid';i.paidWeek=s.week;s.stats.paid++;log(s,'Odzyskana należność',i.service,'good');change(s,'finance',manual?'manual_paid':'followup_paid');return ok('Przypomnienie przyniosło skutek.');}
+    i.due=Math.max(i.due,s.week+1);log(s,'Przypomnienie bez wpłaty',i.service+' · oczekiwanie na przelew.');change(s,'finance',manual?'manual_delayed':'followup_delayed');return ok('Klient nie zapłacił jeszcze. Najbliższy termin przelewu: T'+i.due+'.');
   }
   return fail('Nieznana akcja.');
 }
@@ -114,8 +184,34 @@ export function updatePlan(s,p){
     const v=Number(p[k]);if(!Number.isInteger(v)||v<0||v>limit)return fail('Każdy przydział godzin musi mieścić się w limicie.');
     plan[k]=v;
   }
+  if(plan.admin<adminUsed(s))return fail('Zarezerwowano już '+adminUsed(s)+' h administracji. Nie można odebrać wykonanych godzin.');
   if(planTotal(plan)>limit)return fail('Przydzielono więcej godzin niż dostępne.');
   s.plan=plan;return ok();
+}
+export function fitPlan(s,p=s.plan){
+  const keys=['sales','delivery','learning','admin','rest'];
+  const limit=ownerCapacity(s)+(p.overtime?10:0),reserved=adminUsed(s);
+  const out={...p,admin:Math.max(p.admin,reserved)};
+  if(planTotal(out)<=limit)return out;
+  const discretionary=Object.fromEntries(keys.map(k=>[k,Math.max(0,out[k]-(k==='admin'?reserved:0))]));
+  const total=keys.reduce((n,k)=>n+discretionary[k],0),available=Math.max(0,limit-reserved);
+  const allocations=keys.map(k=>({k,exact:total?discretionary[k]*available/total:0}));
+  for(const a of allocations)out[a.k]=Math.floor(a.exact)+(a.k==='admin'?reserved:0);
+  let remaining=limit-planTotal(out);
+  allocations.sort((a,b)=>(b.exact%1)-(a.exact%1));
+  for(const a of allocations){if(remaining<=0)break;if(discretionary[a.k]>0){out[a.k]++;remaining--;}}
+  return out;
+}
+function advanceWeek(s){
+  const before=monthOf(s.week);s.week++;s.adminUsed=0;s.subcontractUsed=0;
+  if(monthOf(s.week)!==before&&Object.keys(s.pendingPolicies||{}).length){
+    s.policies={...DEFAULT_POLICIES,...s.policies,...s.pendingPolicies};s.pendingPolicies={};
+    log(s,'Nowy budżet kosztowy','Zaczęły obowiązywać ustawienia wybrane na ten miesiąc.','info');
+  }
+  RiskAgent.openWeek(s);
+  const previous=planTotal(s.plan),p=fitPlan(s);
+  s.plan=p;
+  if(planTotal(p)<previous)log(s,'Skorygowano plan czasu','Dostępny czas się zmniejszył: plan skrócono proporcjonalnie z '+previous+' do '+planTotal(p)+' h.','warn');
 }
 export function endTurn(s,p=s.plan){
   if(s.status!=='playing')return fail('Kampania nie jest aktywna.');
@@ -131,19 +227,19 @@ export function endTurn(s,p=s.plan){
   s.monthOwnerHours+=worked;s.monthWeeks++;if(s.employment!=='fulltime')s.employmentWeeks++;
   let month=null;
   if(monthOf(s.week+1)!==monthOf(s.week))month=CFOAgent.closeMonth(s);
-  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,deliveryCapacity:projected.capacity,dueHours:projected.dueHours,shortfall:projected.shortfall,plan:{...s.plan}});
+  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,deliveryCapacity:projected.capacity,dueHours:projected.dueHours,shortfall:projected.shortfall,adminUsed:adminUsed(s),plan:{...s.plan}});
   change(s,'turn','end',{hours:worked});
   s.negativeStreak=s.companyCash<0||s.privateCash<0?s.negativeStreak+1:0;
   if(s.employment==='notice'&&s.week+1>=s.noticeUntil){s.employment='fulltime';s.noticeUntil=null;log(s,'Pełny etat we własnej firmie','Od kolejnego tygodnia masz więcej godzin biznesowych, ale brak pensji etatowej.','warn');}
   if(s.negativeStreak>=2){s.status='bankrupt';s.reason=s.privateCash<0?'private_cash':'company_cash';log(s,'Utrata płynności','Dwa kolejne tygodnie z ujemnym saldem firmy lub budżetu prywatnego.','danger');}
   else if(s.week>=s.horizon){s.status='campaign_end';s.reason=readiness(s).every(c=>c.ok)?'goal_met':'goal_unmet';log(s,'Koniec kampanii',s.reason==='goal_met'?'Cel kariery osiągnięty.':'Rok zakończony. Porównaj swoje wyniki z celem.','good');}
-  else {s.week++;RiskAgent.openWeek(s);s.plan=defaultPlan(s);if(s.negativeStreak)log(s,'Ostrzeżenie: ujemne saldo','Masz kolejną turę na przywrócenie płynności.','danger');}
+  else {advanceWeek(s);if(s.negativeStreak)log(s,'Ostrzeżenie: ujemne saldo','Masz kolejną turę na przywrócenie płynności.','danger');}
   checkAchievements(s);
   return {ok:true,week:previous,month,status:s.status,reason:s.reason,message:`Tydzień ${previous} zakończony.`};
 }
 export function continueCampaign(s){
   if(s.status!=='campaign_end')return fail('Nie można kontynuować tej rozgrywki.');
-  s.horizon+=52;s.week++;s.status='playing';s.reason=null;RiskAgent.openWeek(s);s.plan=defaultPlan(s);log(s,'Nowy rok działalności','Kontynuujesz firmę bez zerowania postępów.','good');return ok('Rozpoczęto kolejny rok.');
+  s.horizon+=52;s.status='playing';s.reason=null;advanceWeek(s);log(s,'Nowy rok działalności','Kontynuujesz firmę bez zerowania postępów.','good');return ok('Rozpoczęto kolejny rok.');
 }
 export const ACHIEVEMENTS=[
   ['first_contract','Pierwsza sprzedaż','Podpisz pierwszy kontrakt.',s=>s.stats.signed>=1],
@@ -174,4 +270,21 @@ export function academyProgress(s){
 export function snapshot(s){
  const current=s.ledger.filter(e=>e.month===monthOf(s.week));
  return {month:monthOf(s.week),revenue:current.reduce((a,e)=>a+e.revenue,0),expense:current.reduce((a,e)=>a+e.expense,0),cash:s.companyCash,private:s.privateCash,receivables:receivables(s),overdue:owed(s),backlog:backlog(s),ownerCapacity:ownerCapacity(s),staffCapacity:staffCapacity(s),efficiency:efficiency(s),overhead:monthlyOverhead(s),payroll:weeklyPayroll(s),reserve:s.privateCash/Math.max(1,s.living),forecast:CFOAgent.forecast(s),mentor:MentorAgent.assess(s)};
+}
+
+export function monthlyReview(s,m=s.months.at(-1)){
+ if(!m)return null;
+ const rows=s.history.filter(h=>monthOf(h.week)===m.month),decisions=s.decisions.filter(d=>monthOf(d.week)===m.month);
+ const signed=decisions.filter(d=>d.type==='contract'&&d.code==='accepted').length;
+ const delayed=rows.filter(h=>(h.shortfall||0)>0).length;
+ const sales=rows.reduce((a,h)=>a+(h.plan?.sales||0),0),done=rows.reduce((a,h)=>a+h.delivered,0);
+ const capacity=rows.every(h=>typeof h.deliveryCapacity==='number')?rows.reduce((a,h)=>a+h.deliveryCapacity,0):null;
+ const last=s.months.find(x=>x.month===m.month-1);
+ let insight='W tym miesiącu osiągnięto '+m.net.toLocaleString('pl-PL')+' zł wyniku.';
+ let question='Która decyzja najbardziej wpłynęła na wynik i jak sprawdzisz to w następnym miesiącu?';
+ if(delayed){insight='Tygodnie z zarejestrowanym niedoborem mocy: '+delayed+'. Zrealizowano '+done+' h'+(capacity!=null?' z '+capacity+' h dostępnej mocy.':'. Brak pełnych danych historycznych o mocach.');question='Czy problemem była sprzedaż, liczba godzin realizacji, terminy, czy wielkość podpisanych umów?';}
+ else if(m.private<s.living){insight='Prywatna rezerwa na koniec miesiąca wyniosła '+Math.round(m.private).toLocaleString('pl-PL')+' zł. Saldo firmy i budżet prywatny to oddzielne środki.';question='Czy firma może finansować życie właściciela bez utraty własnej płynności?';}
+ else if(m.net<0){insight='Koszty i obciążenia przekroczyły przychód o '+Math.abs(m.net).toLocaleString('pl-PL')+' zł.';question='Co miało największy wpływ na wynik: marże, koszty stałe czy niewykorzystane zasoby?';}
+ else if(last&&m.cash<last.cash&&m.net>0){insight='Firma miała dodatni wynik, a jej gotówka spadła od poprzedniego miesiąca.';question='Jak zmieniły się należności, zaliczki i wypłaty właściciela?';}
+ return {month:m.month,signed,delayed,sales,done,capacity,insight,question,net:m.net,cash:m.cash};
 }

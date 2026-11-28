@@ -1,3 +1,5 @@
+import {contractKind,contractType,scheduleNext,mayStart,maxDuration,currentDiscount,serviceName} from './contracts.js';
+import {policy,costBreakdown,adminRemaining} from './policies.js';
 import {INDUSTRIES, DIFFICULTIES, SEGMENTS, EVENTS, GOALS} from './data.js';
 export const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 export const money=n=>Math.round(n);
@@ -27,16 +29,16 @@ export const openInvoices=s=>s.invoices.filter(i=>i.status==='open');
 export const receivables=s=>openInvoices(s).reduce((a,i)=>a+i.amount,0);
 export const backlog=s=>activeContracts(s).reduce((a,c)=>a+c.remaining,0);
 export const owed=s=>openInvoices(s).filter(i=>i.firstDue<s.week).reduce((a,i)=>a+i.amount,0);
-export const monthlyOverhead=s=>Math.max(100,INDUSTRIES[s.industry].overhead+s.overheadMod)+(s.employment==='fulltime'?1100:420);
+export const monthlyOverhead=s=>costBreakdown(s).total;
 export const weeklyPayroll=s=>s.employees.reduce((a,e)=>a+e.pay,0);
 export const ownerCapacity=s=>Math.max(8,Math.round((s.employment==='fulltime'?40:s.ownerHours)*(s.energy<25?.7:s.energy<45?.85:1)-s.ownerPenalty));
 export const staffCapacity=s=>Math.max(0,Math.round(s.employees.reduce((a,e)=>a+e.hours*(.65+e.morale/200),0)-s.staffPenalty));
-export const efficiency=s=>clamp(1+s.efficiency+s.skills*.003,.75,1.8);
-export const staffEffectiveCapacity=(s,p)=>s.employees.length&&p.admin<Math.min(3,s.employees.length)?Math.round(staffCapacity(s)*.7):staffCapacity(s);
+export const efficiency=s=>clamp(1+s.efficiency+s.skills*.003+policy(s,'workspace').efficiency,.75,1.8);
+export const staffEffectiveCapacity=(s,p)=>s.employees.length&&adminRemaining(s,p)<Math.min(3,s.employees.length)?Math.round(staffCapacity(s)*.7):staffCapacity(s);
 export const deliveryCapacity=(s,p,staff=staffEffectiveCapacity(s,p))=>Math.round((p.delivery+staff)*efficiency(s));
 export function marketLeadEstimate(s,p){
   const i=INDUSTRIES[s.industry],channelFactor=([1,1.08,.92][s.channel]||1)*(s.channel===0&&s.reputation>45?1.15:1);
-  return p.sales/3.5*i.demand*s.demand*channelFactor*(.78+s.skills/140+s.reputation/180);
+  return p.sales/3.5*i.demand*s.demand*channelFactor*(.78+s.skills/140+s.reputation/180)*policy(s,'marketing').factor;
 }
 export function newLead(s,forceSegment=null){
   if(s.leads.filter(l=>l.status==='open').length>=12)return null;
@@ -45,12 +47,19 @@ export function newLead(s,forceSegment=null){
   const d=SEGMENTS[seg];
   const hours=Math.max(6,Math.round(i.minHours*between(s,...d.hours)/2)*2);
   const price=Math.max(300,Math.round(hours*i.rate*between(s,...d.price)*(1+s.reputation/400)/50)*50);
-  const cost=Math.max(30,money(price*clamp(i.costRatio+s.costMod+between(s,-.025,.035),.045,.55)));
+  const cost=Math.max(30,money(price*clamp(i.costRatio+s.costMod+policy(s,'materials').cost+between(s,-.025,.035),.045,.55)));
   const pay=int(s,...d.pay);
   const advance=Math.round(between(s,...d.advance)*20)*5/100;
-  const duration=clamp(Math.ceil(hours/Math.max(10,ownerCapacity(s)*.75+staffCapacity(s)*.7))+int(s,0,1),1,8);
-  const cycles=s.week>=6&&(seg==='local'||seg==='corp')&&rand(s)<.25?3:1;
-  const l={id:'L'+(++s.seq),segment:seg,service:pick(s,i.services),price,cost,hours,pay,advance,duration,cycles,expires:s.week+int(s,2,4),status:'open',negotiated:false,basePrice:price,basePay:pay,baseAdvance:advance,baseDuration:duration, reliability:d.reliability};
+  let duration=clamp(Math.ceil(hours/Math.max(10,ownerCapacity(s)*.75+staffCapacity(s)*.7))+int(s,0,1),1,8);
+  // Only business customers offer the explicitly recurring agreement types.
+  let kind='oneoff',cycles=1;
+  if(s.week>=6&&(seg==='local'||seg==='corp')){
+    const offer=rand(s);
+    if(offer<.12){kind='weekly';cycles=4;duration=1;}
+    else if(offer<.24){kind='monthly';cycles=3;duration=Math.min(duration,4);}
+    else if(offer<.34){kind='ongoing';duration=Math.min(duration,4);}
+  }
+  const l={id:'L'+(++s.seq),segment:seg,service:pick(s,i.services),price,cost,hours,pay,advance,duration,cycles,kind,qualityBonus:policy(s,'materials').quality,expires:s.week+int(s,2,4),status:'open',negotiated:false,basePrice:price,basePay:pay,baseAdvance:advance,baseDuration:duration, reliability:d.reliability};
   s.leads.push(l); return l;
 }
 export const MarketAgent={
@@ -74,7 +83,7 @@ export const CustomerAgent={
   negotiate(s,l,terms){
     if(l.negotiated||l.status!=='open')return {ok:false,message:'Oferta jest już negocjowana lub nieaktualna.'};
     const price=money(Number(terms.price)), advance=clamp(Number(terms.advance)/100,0,.8),pay=Math.round(Number(terms.pay)),duration=Math.round(Number(terms.duration));
-    if(![price,advance,pay,duration].every(Number.isFinite)||price<l.basePrice*.65||price>l.basePrice*1.5||pay<1||pay>12||duration<1||duration>12)return {ok:false,message:'Warunki poza realistycznym zakresem.'};
+    if(![price,advance,pay,duration].every(Number.isFinite)||price<l.basePrice*.65||price>l.basePrice*1.5||pay<1||pay>12||duration<1||duration>maxDuration(l))return {ok:false,message:'Warunki poza realistycznym zakresem.'};
     const costPressure=(price/l.basePrice-1)*1.22 + (advance-l.baseAdvance)*.94 + (l.basePay-pay)*.035 + (duration-l.baseDuration)*.07;
     const chance=clamp(.82-costPressure+(s.skills-20)/220+s.reputation/340-SEGMENTS[l.segment].sensitivity*.12,.10,.97);
     l.negotiated=true;
@@ -91,45 +100,44 @@ export const CustomerAgent={
     return {ok:true,code:'counter',message:'Klient odrzucił nowe warunki, pozostaje przy pierwotnej ofercie.'};
   },
   startCycle(s,c){
-    c.status='active';c.remaining=c.hours;c.deadline=s.week+c.duration-1;c.cycleStart=s.week;c.late=false;c.lateWeeks=0;
+    c.status='active';c.remaining=c.hours;c.deadline=s.week+c.duration-1;c.cycleStart=s.week;c.late=false;c.lateWeeks=0;c.cycleDiscount=0;c.extensionUsed=false;c.agreementOffered=false;
     c.advancePaid=money(c.price*c.advance);
     if(c.advancePaid)entry(s,'Zaliczka · '+c.service,c.advancePaid,{category:'advance'});
     spend(s,'Koszt realizacji · '+c.service,c.cost,'direct');
   },
   accept(s,l){
     l.status='won';
-    const c={...l,id:'K'+(++s.seq),leadId:l.id,cycle:1,completedCycles:0};
+    const c={...l,service:serviceName(l),id:'K'+(++s.seq),leadId:l.id,cycle:1,completedCycles:0};
     delete c.expires;delete c.negotiated;
     this.startCycle(s,c);s.contracts.push(c);
     s.stats.signed++;
-    log(s,'Podpisano kontrakt',`${c.service} [${c.id}]: ${c.price.toLocaleString('pl-PL')} zł${c.cycles>1?' / cykl × '+c.cycles:''}; termin realizacji do końca T${c.deadline}.`,'good');
+    log(s,'Podpisano kontrakt',`${c.service} [${c.id}]: ${c.price.toLocaleString('pl-PL')} zł${contractKind(c)!=='oneoff'?' / cykl · '+contractType(c):''}; termin realizacji do końca T${c.deadline}.`,'good');
     return c;
   },
   deliver(s,plan,staff){
-    for(const c of s.contracts)if(c.status==='scheduled'&&c.nextCycle<=s.week)this.startCycle(s,c);
+    for(const c of s.contracts)if(c.status==='scheduled'&&c.nextCycle<=s.week){if(mayStart(c,s.week))this.startCycle(s,c);else{c.status='complete';c.remaining=0;}}
     let available=deliveryCapacity(s,plan,staff);
     const original=available;
     for(const c of activeContracts(s).filter(c=>c.status==='active').sort((a,b)=>a.deadline-b.deadline)){
       const used=Math.min(c.remaining,available);c.remaining-=used;available-=used;
       if(c.remaining===0){
         const late=c.lateWeeks>0||s.week>c.deadline;
-        const price=Math.max(c.advancePaid,money(c.price*(late?.95:1)));
+        const price=Math.max(c.advancePaid,money(c.price*(1-Math.max(currentDiscount(c),late?.05:0))));
         entry(s,'Przychód · '+c.service,0,{category:'revenue',revenue:price});
         const balance=price-c.advancePaid;
         if(balance>0){
           s.invoices.push({id:'F'+(++s.seq),contractId:c.id,service:c.service,amount:balance,original:balance,due:s.week+c.pay,firstDue:s.week+c.pay,status:'open',delays:0,reliability:c.reliability});
         }
         s.stats.completed++;c.completedCycles++;
-        s.reputation=clamp(s.reputation+(late?0:3),0,100);
+        s.reputation=clamp(s.reputation+(late?0:3+(c.qualityBonus||0)),0,100);
         log(s,'Zlecenie zrealizowane',`${c.service} [${c.id}]: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.`,late?'warn':'good');
-        if(c.cycle<c.cycles){c.cycle++;c.status='scheduled';c.nextCycle=s.week+1;c.remaining=c.hours;c.deadline=c.nextCycle+c.duration-1;}
-        else c.status='complete';
+        scheduleNext(c,s.week);
       }else if(s.week>=c.deadline){
         c.late=true;c.lateWeeks++;
         s.reputation=clamp(s.reputation-2,0,100);s.stats.lateDeliveries++;
         log(s,'Niedotrzymany termin',`${c.service} [${c.id}]: termin do końca T${c.deadline}, pozostało ${c.remaining} h. Reputacja spada; możliwy rabat za opóźnienie.`,'warn');
         if(c.lateWeeks>=5){
-          c.status='cancelled';if(c.advancePaid)entry(s,'Zwrot zaliczki · '+c.service,-c.advancePaid,{category:'refund'});
+          c.status='cancelled';c.remaining=0;if(c.advancePaid)entry(s,'Zwrot zaliczki · '+c.service,-c.advancePaid,{category:'refund'});
           s.stats.cancelled++;s.reputation=clamp(s.reputation-5,0,100);
           log(s,'Zerwany kontrakt','Po długim opóźnieniu klient rezygnuje. Poniesione koszty nie wracają.','danger');
         }
@@ -140,7 +148,7 @@ export const CustomerAgent={
   collect(s,plan){
     for(const i of openInvoices(s)){
       if(i.due>s.week)continue;
-      const chance=clamp(i.reliability-.07+(plan.admin>=2?.06:0)+s.skills/550-i.delays*.045,.47,.99);
+      const chance=clamp(i.reliability-.07+(adminRemaining(s,plan)>=2?.06:0)+s.skills/550-i.delays*.045,.47,.99);
       if(rand(s)<chance){
         entry(s,'Wpłata · '+i.service,i.amount,{category:'payment'});i.paidWeek=s.week;i.amount=0;i.status='paid';s.stats.paid++;
         log(s,'Płatność otrzymana',`${i.service}: środki trafiły do kasy firmy.`,'good');
@@ -161,8 +169,8 @@ export const HRAgent={
   turn(s,plan){
     const payroll=weeklyPayroll(s);if(payroll)spend(s,'Wynagrodzenia zespołu',payroll,'payroll');
     const staff=staffEffectiveCapacity(s,plan);
-    if(s.employees.length && plan.admin<Math.min(3,s.employees.length)){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
-    for(const e of s.employees){e.morale=clamp(e.morale+(plan.admin>=2?1:-2),20,100);}
+    if(s.employees.length && adminRemaining(s,plan)<Math.min(3,s.employees.length)){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
+    for(const e of s.employees){e.morale=clamp(e.morale+(adminRemaining(s,plan)>=2?1:-2),20,100);}
     return staff;
   },
   hire(s,type){
@@ -182,7 +190,7 @@ export const HRAgent={
 export const CFOAgent={
   closeMonth(s){
     const month=monthOf(s.week);
-    const overhead=monthlyOverhead(s);spend(s,'Koszty stałe i ryczałtowe obciążenia symulacji',overhead,'fixed');
+    const breakdown=costBreakdown(s);for(const cost of breakdown.rows)if(cost.amount)spend(s,cost.label,cost.amount,cost.category);
     const rows=s.ledger.filter(e=>e.month===month);
     const revenue=rows.reduce((a,e)=>a+e.revenue,0);
     const expense=rows.reduce((a,e)=>a+e.expense,0);
@@ -193,7 +201,7 @@ export const CFOAgent={
     const salary=money(s.salary*s.employmentWeeks/Math.max(1,s.monthWeeks));
     if(salary)entry(s,'Pensja etatowa',salary,{account:'private',category:'salary'});
     entry(s,'Koszty życia',-s.living,{account:'private',category:'living'});
-    const rec={month,week:s.week,revenue,expense,tax,net,cash:s.companyCash,private:s.privateCash,salary,ownerHours:Math.round(s.monthOwnerHours/Math.max(1,s.monthWeeks)*10)/10,draws:s.monthDraws,receivables:receivables(s),overdue:owed(s)};
+    const rec={costs:breakdown.rows,month,week:s.week,revenue,expense,tax,net,cash:s.companyCash,private:s.privateCash,salary,ownerHours:Math.round(s.monthOwnerHours/Math.max(1,s.monthWeeks)*10)/10,draws:s.monthDraws,receivables:receivables(s),overdue:owed(s)};
     s.months.push(rec);s.monthOwnerHours=0;s.monthWeeks=0;s.employmentWeeks=0;s.monthDraws=0;
     log(s,`Zamknięcie miesiąca ${month}`,`Przychód ${revenue.toLocaleString('pl-PL')} zł · zysk po modelowym podatku ${net.toLocaleString('pl-PL')} zł · gotówka ${s.companyCash.toLocaleString('pl-PL')} zł.`,net>=0?'good':'warn');
     return rec;
@@ -208,7 +216,9 @@ export const CFOAgent={
       cash-=weeklyPayroll(s);stress-=weeklyPayroll(s);
       for(const p of s.pending.filter(p=>p.week===w)){cash+=p.effects.cash||0;cash+=(p.effects.funding||0)-(p.effects.repay||0);stress+=p.effects.cash||0;stress+=(p.effects.funding||0)-(p.effects.repay||0);}
       if(monthOf(w+1)!==monthOf(w)){
-        const oh=monthlyOverhead(s);cash-=oh;stress-=oh;
+        const futureMonth=monthOf(w)>monthOf(s.week);
+        const forecastState={...s,employment:s.employment==='notice'&&w>=s.noticeUntil?'fulltime':s.employment,policies:futureMonth?{...s.policies,...s.pendingPolicies}:s.policies};
+        const oh=monthlyOverhead(forecastState);cash-=oh;stress-=oh;
         personal+=(s.employment!=='fulltime'&&w<(s.noticeUntil||Infinity)?s.salary:0)-s.living;
       }
       result.push({week:w,cash,stress,personal});
@@ -255,9 +265,12 @@ export const RiskAgent={
     if(!s.event||s.event.resolved)return {ok:false,message:'Zdarzenie już rozstrzygnięto.'};
     const event=EVENTS.find(e=>e.id===s.event.id),choice=event?.choices[index];
     if(!choice)return {ok:false,message:'Nieprawidłowa decyzja.'};
+    const observed=()=>({companyCash:s.companyCash,privateCash:s.privateCash,reputation:s.reputation,energy:s.energy,skills:s.skills,demand:s.demand,ownerCapacity:ownerCapacity(s),staffCapacity:staffCapacity(s),backlog:backlog(s),openLeads:s.leads.filter(l=>l.status==='open').length,overhead:monthlyOverhead(s)});
+    const before=observed();
     applyEffects(s,choice.effects,event.title);
+    const after=observed(),deltas=Object.fromEntries(Object.keys(before).map(k=>[k,Math.round((after[k]-before[k])*100)/100]).filter(([,v])=>v!==0));
     if(choice.delay)s.pending.push({week:s.week+choice.delay.weeks,title:event.title+' — '+choice.label,effects:choice.delay.effects});
-    s.event={...s.event,resolved:true,choice:index};s.seenEvents.push(event.id);
+    s.event={...s.event,resolved:true,choice:index,deltas};s.seenEvents.push(event.id);
     log(s,event.title,choice.explain,'info');s.decisions.push({week:s.week,type:'event',code:event.id,choice:index});
     return {ok:true,message:choice.explain,eventId:event.id};
   },
@@ -265,11 +278,11 @@ export const RiskAgent={
     const used=plan.sales+plan.delivery+plan.learning+plan.admin;
     const reference=s.employment==='fulltime'?38:s.ownerHours;
     s.energy=clamp(s.energy+2+plan.rest*.9-Math.max(0,used-reference*.73)*.65-(plan.overtime?6:0),0,100);
-    s.skills=clamp(s.skills+plan.learning*.55+(plan.admin>=3?.5:0),0,100);
+    s.skills=clamp(s.skills+plan.learning*.55+(adminRemaining(s,plan)>=3?.5:0),0,100);
     if(s.shield>0)s.shield--;
     const risk=(s.energy<35?.10:.025)*DIFFICULTIES[s.difficulty].volatility*(s.shield>0?.45:1);
     if(rand(s)<risk){const cost=int(s,120,440);spend(s,'Nieplanowany koszt operacyjny',cost);s.energy=clamp(s.energy-5,0,100);log(s,'Nieplanowany wydatek',`Usterka lub poprawka kosztuje ${cost} zł.`,'warn');}
-    if(plan.admin===0&&activeContracts(s).length>0){s.reputation=clamp(s.reputation-1,0,100);}
+    if(adminRemaining(s,plan)===0&&activeContracts(s).length>0){s.reputation=clamp(s.reputation-1,0,100);}
     return used;
   }
 };

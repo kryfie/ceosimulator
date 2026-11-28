@@ -43,3 +43,20 @@ dialog{max-width:min(760px,calc(100vw - 20px));border-radius:4px;background:#292
 @media(max-width:1150px){.layout{grid-template-columns:164px minmax(0,1fr)}.main{padding:12px}.planning-workspace{grid-template-columns:minmax(225px,31%) minmax(0,1fr)}.plan-form{padding:11px}.plan-preview{padding:11px}.capacity-summary>div{padding:7px}.capacity-summary .small{font-size:10px}}
 @media(max-width:800px){.layout{display:block}.sidebar{top:58px;padding:5px 7px}.sidebar button{font-size:12px;gap:5px;min-height:34px;white-space:nowrap}.topbar{min-height:58px;padding:8px 12px}.main{padding:10px;gap:10px}.planning-workspace{grid-template-columns:1fr}.plan-form{border-right:0;border-bottom:1px solid var(--line)}.dashboard-lower{grid-template-columns:1fr}.capacity-summary .small{font-size:11px}.capacity-number{font-size:26px}.titlebar h2{font-size:20px}.event-options{grid-template-columns:1fr}}
 @media(max-width:460px){.capacity-summary{grid-template-columns:1fr 1fr}.capacity-summary>div:last-child{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;align-items:center}.capacity-summary>div:last-child .small:last-child{grid-column:1/-1}.schedule-row{grid-template-columns:52px minmax(0,1fr) 82px;gap:5px}.week-label small{display:block}.plan-preview{padding:9px}.terms-highlight{grid-template-columns:1fr 1fr}.terms-highlight h2{font-size:18px}.dialog-content{padding:11px}.dialog-actions .action-label{flex-basis:100%}.kpi-value{font-size:21px}}
+
+/* 1.2 — contextual actions rather than extra dashboard controls. */
+.action-list{display:grid;gap:0;border:1px solid var(--line)}
+.action-list>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 11px;background:#252820}
+.action-list>div+div{border-top:1px solid var(--line)}
+.action-list p{color:var(--muted);font-size:12px;margin-top:3px}
+.action-list .btn{flex:none}
+.cost-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cost-grid>div{min-width:0}
+.cost-line{padding:7px 0;border-bottom:1px solid #414439}
+.cost-total{padding:9px 0;font-size:14px;color:var(--accent)}
+.cost-footer{border-top:1px solid var(--line);background:#282c24}
+.policy-options{display:grid;gap:5px}
+.policy-option{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);padding:7px 9px;background:#2a2e24}
+.policy-option.selected{border-color:#a79562;background:#343829}
+.month-review{padding:10px 12px;border:1px solid #77735b;background:#30342a;display:grid;gap:8px}
+@media(max-width:700px){.cost-grid{grid-template-columns:1fr}.action-list>div,.policy-option{align-items:flex-start}.action-list .btn{max-width:116px;white-space:normal}}

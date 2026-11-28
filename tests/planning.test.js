@@ -7,7 +7,7 @@ import {parseSave,serialize} from '../public/js/storage.js';
 const zero={sales:0,delivery:0,learning:0,admin:0,rest:0,overtime:false};
 function game(){const s=newGame({industry:'cleaning',seed:53});s.week=3;s.skills=0;s.efficiency=0;s.staffPenalty=0;return s;}
 function contract(s,hours,duration,cycles=1){
- const l=s.leads.find(x=>x.status==='open');Object.assign(l,{hours,duration,cycles});act(s,'accept',{id:l.id});return s.contracts.at(-1);
+ const l=s.leads.find(x=>x.status==='open');Object.assign(l,{hours,duration,cycles,kind:cycles>1?'legacy':'oneoff'});act(s,'accept',{id:l.id});return s.contracts.at(-1);
 }
 test('duration includes the signing week; payment delay is counted from completion',()=>{
  const s=game(),c=contract(s,12,3);
@@ -51,8 +51,8 @@ test('v1.0 saves remain readable and retain run ID, contracts and history; seria
  const s=game();contract(s,12,3);s.version='1.0.0';
  const old=JSON.stringify({format:'CEO_SIMULATOR',schema:1,version:'1.0.0',state:s});
  const restored=parseSave(old).state;assert.deepEqual(restored,s);
- const updated=parseSave(serialize(restored)).state;assert.equal(updated.version,'1.1.0');
- assert.deepEqual(updated,{...s,version:'1.1.0'});
+ const updated=parseSave(serialize(restored)).state;assert.equal(updated.version,'1.2.0');
+ assert.deepEqual(updated,{...s,version:'1.2.0'});
 });
 test('weekly history captures capacity, required hours and actual delivery shortage',()=>{
  const s=game();act(s,'event',{index:0});contract(s,20,1);

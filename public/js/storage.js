@@ -1,3 +1,4 @@
+import {POLICIES,MENTOR_MODES} from './policies.js';
 import {SAVE_SCHEMA,VERSION,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS} from './data.js';
 const KEY='ceo-simulator-save-v1',BACKUP='ceo-simulator-backup-v1';
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -18,12 +19,19 @@ export function parseSave(raw){
   for(const k of ['seed','rng','seq','companyCash','privateCash','salary','living','ownerHours','energy','reputation','skills','demand','costMod','overheadMod','efficiency','shield','ownerPenalty','staffPenalty','channel','monthOwnerHours','monthWeeks','employmentWeeks','monthDraws','negativeStreak'])check(finite(s[k]),'Nieprawidłowa liczba: '+k);
   check(s.salary>=0&&s.living>0&&[0,1,2].includes(s.channel)&&s.energy>=0&&s.energy<=100&&s.reputation>=0&&s.reputation<=100,'Nieprawidłowe parametry.');
   check(obj(s.plan)&&['sales','delivery','learning','admin','rest'].every(k=>Number.isInteger(s.plan[k])&&s.plan[k]>=0&&s.plan[k]<=100)&&typeof s.plan.overtime==='boolean','Brak planu.');
+  if(s.adminUsed!=null)check(Number.isInteger(s.adminUsed)&&s.adminUsed>=0&&s.adminUsed<=8&&s.adminUsed<=s.plan.admin,'Nieprawidłowy zużyty czas administracji.');
+  if(s.subcontractUsed!=null)check(Number.isInteger(s.subcontractUsed)&&s.subcontractUsed>=0&&s.subcontractUsed<=24,'Nieprawidłowa dostępność podwykonawców.');
+  if(s.mentorMode!=null)check(Object.hasOwn(MENTOR_MODES,s.mentorMode),'Nieprawidłowy tryb mentora.');
+  for(const key of ['policies','pendingPolicies'])if(s[key]!=null)check(obj(s[key])&&Object.entries(s[key]).every(([k,v])=>Object.hasOwn(POLICIES,k)&&Object.hasOwn(POLICIES[k].options,v)),'Nieprawidłowy budżet firmy.');
   check(obj(s.stats)&&['signed','completed','hired','paid','defaults','delayedPayments','lateDeliveries','cancelled','expired','negotiations'].every(k=>finite(s.stats[k])&&s.stats[k]>=0),'Brak statystyk.');
   check(obj(s.event)&&EVENTS.some(e=>e.id===s.event.id)&&typeof s.event.resolved==='boolean','Nieznane zdarzenie.');
   if(s.event.resolved)check(Number.isInteger(s.event.choice)&&s.event.choice>=0&&s.event.choice<=2,'Nieprawidłowy wybór zdarzenia.');
+  if(s.event.deltas!=null)check(obj(s.event.deltas)&&Object.values(s.event.deltas).every(finite),'Nieprawidłowe skutki decyzji.');
+  const kind=c=>c.kind==null||['oneoff','weekly','monthly','ongoing','legacy'].includes(c.kind);
+  const contractExtras=c=>kind(c)&&(c.noticeEnd==null||(Number.isInteger(c.noticeEnd)&&c.noticeEnd>0))&&(c.cycleDiscount==null||finite(c.cycleDiscount)&&c.cycleDiscount>=0&&c.cycleDiscount<=.05)&&(c.qualityBonus==null||[-1,0,1].includes(c.qualityBonus))&&(c.cycleStart==null||Number.isInteger(c.cycleStart))&&(c.endReason==null||['agreement','breach'].includes(c.endReason));
   const validators={
-    leads:l=>obj(l)&&str(l.id)&&str(l.service)&&['private','local','corp','referral'].includes(l.segment)&&['open','won','lost','rejected','expired'].includes(l.status)&&['price','cost','hours','pay','advance','duration','cycles','expires','basePrice','basePay','baseAdvance','baseDuration','reliability'].every(k=>finite(l[k])),
-    contracts:c=>obj(c)&&str(c.id)&&str(c.service)&&['active','scheduled','complete','cancelled'].includes(c.status)&&['price','cost','hours','pay','advance','duration','cycles','cycle','completedCycles','remaining','deadline','advancePaid','reliability'].every(k=>finite(c[k])),
+    leads:l=>obj(l)&&kind(l)&&(l.qualityBonus==null||[-1,0,1].includes(l.qualityBonus))&&str(l.id)&&str(l.service)&&['private','local','corp','referral'].includes(l.segment)&&['open','won','lost','rejected','expired'].includes(l.status)&&['price','cost','hours','pay','advance','duration','cycles','expires','basePrice','basePay','baseAdvance','baseDuration','reliability'].every(k=>finite(l[k])),
+    contracts:c=>obj(c)&&contractExtras(c)&&str(c.id)&&str(c.service)&&['active','scheduled','complete','cancelled'].includes(c.status)&&['price','cost','hours','pay','advance','duration','cycles','cycle','completedCycles','remaining','deadline','advancePaid','reliability'].every(k=>finite(c[k])),
     invoices:i=>obj(i)&&str(i.id)&&str(i.service)&&['open','paid','writtenoff'].includes(i.status)&&['amount','due','firstDue','delays','reliability','original'].every(k=>finite(i[k])),
     employees:e=>obj(e)&&str(e.id)&&str(e.name)&&['pay','hours','morale'].every(k=>finite(e[k])),
     pending:p=>obj(p)&&str(p.title)&&finite(p.week)&&obj(p.effects)&&Object.values(p.effects).every(finite),

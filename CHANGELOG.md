@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 — kontrakty, koszty, uczenie się na błędach
+- Plan czasu jest zachowywany po przejściu do nowej tury, z proporcjonalnym ograniczeniem po spadku dostępności.
+- Jawne typy umów: jednorazowe, tygodniowe, abonamenty 4-tygodniowe i bezterminowe. Rozdzielenie opisu usługi od rodzaju umowy i klienta.
+- Zarządzaj kontraktem: uzgodnienie terminu, podwykonawcy, wypowiedzenie (4 tygodnie), porozumienie lub zerwanie z konsekwencjami.
+- Przypomnienia o fakturach: własna godzina administracji albo płatna obsługa. Rezerwacja czasu i aktualizacja mocy zespołu.
+- Rozbicie kosztów i modelowych składek, decyzje o jakości, zapleczu i marketingu od kolejnego miesiąca.
+- Dane i skutki decyzji, miesięczny mentor, trzy tryby informacji zwrotnej. Domyślny Przedsiębiorca.
+- Zachowanie zapisów i warunków starszych umów; dodatkowe ograniczone kody telemetrii, bez nowych danych osobowych, brak migracji D1.
+- Dodatkowe testy typów umów, kosztów, rabatów, planowania i działań w interfejsie.
+
 ## 1.1.0 — pulpit operacyjny
 - Plan nad ofertami, rzeczywiste moce realizacji, deficyt, podział czasu oraz czterotygodniowy harmonogram.
 - Prognozowane zapytania przy zmianie godzin sprzedaży i szybkie przesunięcie godzin na realizację.

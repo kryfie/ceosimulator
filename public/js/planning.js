@@ -1,3 +1,4 @@
+import {scheduleNext,mayStart} from './contracts.js';
 // Read-only scheduling forecast: same deadline priority, rounding and cycle rules as delivery.
 import {ownerCapacity,staffCapacity,staffEffectiveCapacity,efficiency,deliveryCapacity,marketLeadEstimate} from './agents.js';
 
@@ -7,13 +8,14 @@ export function planCapacity(s,p=s.plan){
   return {owner:ownerCapacity(s)+(p.overtime?10:0),staff,staffRaw:staffCapacity(s),multiplier:efficiency(s),delivery:deliveryCapacity(s,p,staff)};
 }
 export function projectSchedule(s,p=s.plan,candidate=null,weeks=4){
-  const capacity=planCapacity(s,p).delivery;
+  const firstCapacity=planCapacity(s,p).delivery,futureCapacity=planCapacity({...s,adminUsed:0},p).delivery;
   const jobs=s.contracts.filter(c=>c.status==='active'||c.status==='scheduled').map(c=>({...c}));
-  if(candidate)jobs.push({...candidate,id:candidate.id||'new',status:'active',remaining:candidate.hours,deadline:deadlineFor(s.week,candidate.duration),cycle:1,cycles:candidate.cycles||1});
+  if(candidate)jobs.push({...candidate,id:candidate.id||'new',status:'active',remaining:candidate.hours,deadline:deadlineFor(s.week,candidate.duration),cycle:1,cycleStart:s.week,cycles:candidate.cycles||1});
   const rows=[], completions=[];
   for(let week=s.week;week<s.week+weeks;week++){
+    const capacity=week===s.week?firstCapacity:futureCapacity;
     for(const c of jobs)if(c.status==='scheduled'&&c.nextCycle<=week){
-      c.status='active';c.remaining=c.hours;c.deadline=deadlineFor(week,c.duration);
+      if(mayStart(c,week)){c.status='active';c.remaining=c.hours;c.deadline=deadlineFor(week,c.duration);c.cycleStart=week;}else{c.status='complete';c.remaining=0;}
     }
     const active=jobs.filter(c=>c.status==='active').sort((a,b)=>a.deadline-b.deadline);
     const due=active.filter(c=>c.deadline<=week).map(c=>({id:c.id,service:c.service,remaining:c.remaining,deadline:c.deadline,cycle:c.cycle}));
@@ -25,8 +27,7 @@ export function projectSchedule(s,p=s.plan,candidate=null,weeks=4){
       const used=Math.min(c.remaining,available);c.remaining-=used;available-=used;
       if(c.remaining===0){
         completions.push({id:c.id,cycle:c.cycle,week,deadline:c.deadline});
-        if(c.cycle<c.cycles){c.cycle++;c.status='scheduled';c.nextCycle=week+1;c.remaining=c.hours;c.deadline=deadlineFor(c.nextCycle,c.duration);}
-        else c.status='complete';
+        scheduleNext(c,week);
       }else if(c.deadline<=week)missed.push({id:c.id,cycle:c.cycle,service:c.service,hours:c.remaining,deadline:c.deadline});
     }
     rows.push({week,capacity,dueHours,due,backlog,used:capacity-available,free:available,missed,shortfall:missed.reduce((n,c)=>n+c.hours,0)});
