@@ -1,12 +1,12 @@
-# CEO Simulator — Od etatu do firmy (v1.2.0)
+# CEO Simulator — Od etatu do firmy (v1.3.1)
 
 Publiczna, przeglądarkowa gra strategiczno-ekonomiczna po polsku. Projekt oparty na praktycznej Akademii Przedsiębiorcy: przez 52 tury (12 miesięcy modelowych) gracz zarządza firmą, negocjuje, podejmuje ryzyko, pracuje z klientami i rozdziela budżet prywatny od firmowego. Nie ma płatnych API ani obowiązkowego konta.
 
-## Aktualizacja z 1.0 lub 1.1 do 1.2
+## Aktualizacja z 1.0–1.2 do 1.3
 
 - W ustawieniach gry wyeksportuj zapis na wszelki wypadek.
 - Rozpakuj ZIP i podmień pliki w tym samym repozytorium. Zachowaj katalog `.github`, obecne ustawienia projektu Cloudflare, powiązanie D1 i sekrety. Plik `wrangler.example.toml` jest przykładem, nie zastępuje Twojej konfiguracji.
-- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapisy v1.0 i v1.1 i będzie je zapisywać jako v1.2. Dotychczasowe umowy zachowują terminy, liczbę cykli i stan. Stare cykle nadal zaczynają się tydzień po wykonaniu poprzedniego; nie są zamieniane na umowy bezterminowe. Nie potrzeba nowej migracji D1.
+- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapisy v1.0, v1.1 i v1.2 i będzie je zapisywać jako v1.3. Rozliczone cykle nie są przeliczane; nowe zasady dotyczą przyszłych rozliczeń i dotychczasowych opóźnień w otwartych cyklach. Dotychczasowe umowy zachowują terminy, liczbę cykli i stan. Stare cykle nadal zaczynają się tydzień po wykonaniu poprzedniego; nie są zamieniane na umowy bezterminowe. Nie potrzeba nowej migracji D1.
 - Workflow testów i raportowania pozostały bez zmian. Jeśli raportowanie było skonfigurowane, kolejne raporty obejmą również nowe, ograniczone kody decyzji v1.2.
 
 ### Pulpit operacyjny
@@ -14,6 +14,8 @@ Publiczna, przeglądarkowa gra strategiczno-ekonomiczna po polsku. Projekt opart
 Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglone (godziny realizacji właściciela + efektywna praca zespołu) × wydajność. Przy niewystarczającym czasie administracji zespół ponosi 30% kary. Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura zachowuje ostatni przydział (w tym nadgodziny i wolny czas). Jeżeli limit się zmniejszy, przydziały są proporcjonalnie skracane; jeśli wzrośnie, dodatkowe godziny pozostają wolne. Zużyte godziny administracji nie mogą być odebrane w bieżącej turze.
 
 Zmiana godzin sprzedaży aktualizuje szacowaną liczbę nowych ofert, zależną od obecnego popytu, wiedzy, reputacji, kanału i wolnych miejsc. Losowe zmiany popytu oraz zmiany reputacji podczas realizacji mogą przesunąć wynik. W razie niedoboru przycisk przesuwa najpierw wolne godziny, następnie niezbędną część sprzedaży do realizacji, bez nadpisywania innych zajęć.
+
+**Podpowiedzi w planie (1.3.1):** wartości pod polami aktualizują się w miarę zmiany godzin. Nauka pokazuje przyrost i przewidywane kompetencje (limit 100), administracja — efekty wolnych godzin po odjęciu wykonanych kontaktów, odpoczynek — przewidywaną energię po turze z uwzględnieniem całego planu i nadgodzin oraz konsekwencje niskiej energii. Nie uwzględniają zdarzeń losowych; nie zmieniają mechaniki gry.
 
 ### Negocjacje i terminy
 
@@ -29,9 +31,23 @@ Nowe oferty mają jawny typ umowy:
 
 Cztery tygodnie to uproszczony okres umowny, nie miesiąc kalendarzowy. Zaliczka i koszt bezpośredni księgowane są na początku każdego cyklu, faktura za resztę po wykonaniu. Jeżeli wykonanie się opóźni, następny cykl zaczyna najwcześniej w kolejnym tygodniu; cykle nie nakładają się. Prognoza portfela w ofercie cyklicznej obejmuje 12 tygodni i nie gwarantuje wpłat.
 
-Kliknij **Kontrakty → Zarządzaj** przy konkretnej umowie. Dla aktywnego cyklu możesz negocjować nowy termin raz (1–3 tygodnie od późniejszej z dat: aktualnej tury i dotychczasowego terminu; w razie zgody rabat 5% za cykl). Podwykonawca realizuje wybrany zakres od razu, płatny 68% modelowej stawki godzinowej kontraktu; łączny limit 24 h na firmę i turę. Rozliczenie zakończonej pracy następuje przy końcu tury. Wypowiedzenie umów cyklicznych trwa cztery tygodnie od aktualnej tury (włącznie), bez kary, ale nie zwalnia z ukończenia rozpoczętych cykli. Porozumienie stron wymaga zgody klienta, opłaty 5% ceny cyklu i ewentualnego zwrotu zaliczki. Zerwanie natychmiastowe kosztuje 15% ceny cyklu, zwrot aktualnej zaliczki (tylko aktywny cykl) i 8 pkt reputacji. Faktury za wcześniejsze wykonane cykle nie znikają. Automatyczna rezygnacja klienta przy pięciu spóźnionych tygodniach nadal obowiązuje.
+Kliknij **Kontrakty → Zarządzaj** przy konkretnej umowie. Dla aktywnego cyklu możesz negocjować nowy termin raz (1–3 tygodnie od późniejszej z dat: aktualnej tury i dotychczasowego terminu; w razie zgody rabat minimum 5% za cykl; dotychczasowe opóźnienia pozostają). Podwykonawca realizuje wybrany zakres od razu, płatny 68% modelowej stawki godzinowej kontraktu; łączny limit 24 h na firmę i turę. Rozliczenie zakończonej pracy następuje przy końcu tury. Wypowiedzenie umów cyklicznych trwa cztery tygodnie od aktualnej tury (włącznie), bez kary, ale nie zwalnia z ukończenia rozpoczętych cykli. Porozumienie stron wymaga zgody klienta, opłaty 5% ceny cyklu i ewentualnego zwrotu zaliczki. Zerwanie natychmiastowe kosztuje 15% ceny cyklu, zwrot aktualnej zaliczki (tylko aktywny cykl) i 10 pkt reputacji. Faktury za wcześniejsze wykonane cykle nie znikają. Automatyczna rezygnacja klienta może nastąpić wcześniej, a przy piątym niedotrzymanym tygodniu jest pewna.
 
 **Faktury → Przypomnij…**: masz wybór własnego kontaktu (1 h zaplanowanej administracji, 45% szans natychmiastowej wpłaty, maks. 8 własnych kontaktów tygodniowo) lub zewnętrznej obsługi (40 zł, 60% szans). Nie można ponawiać kontaktu dla tej samej faktury w tej samej turze. Zużyte godziny nie liczą się jako czas koordynacji zespołu.
+
+### Konsekwencje opóźnień i powracający klienci (1.3)
+
+| Niedotrzymany tydzień | Rabat za cykl | Ryzyko rezygnacji (lokalna firma) |
+|---|---|---|
+| 1 | 5% | 5% |
+| 2 | 10% | 15% |
+| 3 | 15% | 30% |
+| 4 | 20% | 50% |
+| 5 | Kontrakt zerwany | 100% |
+
+Ryzyko jest warunkowe: testowane tylko wtedy, gdy praca nadal nie jest ukończona w tygodniu terminu lub później. Duży kontrahent ma mnożnik 1,2; klient indywidualny 0,8; z polecenia 0,7. Piąty przypadek zawsze oznacza zerwanie. Przy rezygnacji klient odzyskuje zaliczkę, firma traci poniesione koszty i nie uzyskuje przychodu za dany cykl. Reputacja spada o 3 pkt za każdy niedotrzymany tydzień bez zerwania lub o 10 pkt w tygodniu zerwania. Terminowy cykl daje bazowo +1 pkt, skorygowane o jakość materiałów; opóźnione wykonanie nie przywraca reputacji. Uzgodnione przed terminem przedłużenie chroni reputację, lecz daje rabat minimum 5%. Przedłużenie po terminie nie zeruje zgromadzonych opóźnień. Nowy cykl zaczyna z czystym licznikiem.
+
+Reputacja wpływa wyraźniej na szacowaną liczbę nowych zapytań, ceny i wysokość zaliczek nowych ofert. Po terminowym zakończeniu całej umowy bez zaległości i wypowiedzenia klient może wrócić z nowym zamówieniem na tę samą usługę za 2–5 tygodni (szansa 15–45% zależnie od reputacji). Oferta nie wymaga godzin sprzedaży, ale zajmuje miejsce w standardowym limicie ofert. To normalna oferta, nie automatycznie podpisana umowa. Rozgrywka nie blokuje podpisywania ryzykownych kontraktów — konsekwencje wynikają z decyzji. Wszystkie wartości są parametrami symulacji, a nie rynkowymi statystykami.
 
 ### Koszty i edukacja
 

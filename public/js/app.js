@@ -1,6 +1,7 @@
-import {contractKind,contractType,recurring,intervalOf,cycleLabel,serviceName,maxDuration,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,currentDiscount} from './contracts.js';
+import {contractKind,contractType,recurring,intervalOf,cycleLabel,serviceName,maxDuration,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,currentDiscount,missedWeeks,cancellationRisk} from './contracts.js';
 import {POLICIES,policyChoice,costBreakdown,adminUsed,adminRemaining,mentorMode,MENTOR_MODES} from './policies.js';
 import {deadlineFor,planCapacity,projectSchedule,salesForecast,alleviate} from './planning.js';
+import {ownerPlanEffects} from './agents.js';
 import {VERSION,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,SEGMENTS,FEEDBACK} from './data.js';
 import {newGame,act,endTurn,continueCampaign,defaultPlan,planTotal,updatePlan,fitPlan,monthlyReview,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,receivables,backlog,owed,activeContracts,openInvoices,monthOf,snapshot,upgradeCatalog,academyProgress,ACHIEVEMENTS,MentorAgent,readiness} from './engine.js';
 import {serialize, parseSave, saveGame, readGame, clearGame, download} from './storage.js';
@@ -102,8 +103,8 @@ function eventPanel(){
 function leadsPanel(limit=99){
   const leads=state.leads.filter(l=>l.status==='open');
   return panel('Oferty na biurku',leads.length?table(['Zlecenie / klient','Wartość','Praca','Realizacja do','Zaliczka',''],leads.slice(0,limit).map(l=>[
-  `<strong>${esc(serviceName(l))}</strong><div class="small">${esc(SEGMENTS[l.segment].name)} · #${esc(l.id)}${' · '+contractType(l)} · oferta do T${l.expires}</div>`,
-  `<strong class="mono">${cash(l.price)}</strong>`,l.hours+' h',`<strong>Kon. T${deadlineFor(state.week,l.duration)}</strong><div class="small">${l.duration} tyg.</div>`,pct(l.advance*100),btn('Otwórz →','lead',`data-id="${esc(l.id)}"`,'small secondary')])):'<div class="empty">Brak ofert. Przeznacz godziny na sprzedaż, aby zdobywać nowe zapytania.</div>',`<div class="row"><span class="small">${leads.length} / 12 otwartych</span>${leads.length>limit?btn('Wszystkie','nav','data-tab="market"','small ghost'):''}</div>`);
+  `<strong>${esc(serviceName(l))}</strong><div class="small">${esc(SEGMENTS[l.segment].name)}${l.repeatOf?' · Powracający klient':''} · #${esc(l.id)}${' · '+contractType(l)} · oferta do T${l.expires}</div>`,
+  `<strong class="mono">${cash(l.price)}</strong>`,l.hours+' h',`<strong>Kon. T${deadlineFor(state.week,l.duration)}</strong><div class="small">${l.duration} tyg.</div>`,pct(l.advance*100),btn('Otwórz →','lead',`data-id="${esc(l.id)}"`,'small secondary')])):'<div class="empty">Brak ofert. Sprzedaż i zadowoleni klienci przynoszą nowe zapytania.</div>',`<div class="row"><span class="small">${leads.length} / 12 otwartych</span>${leads.length>limit?btn('Wszystkie','nav','data-tab="market"','small ghost'):''}</div>`);
 }
 function timeline(limit=12){
   return `<div class="timeline">${state.log.slice(0,limit).map(l=>`<div class="event-line ${esc(l.level)}"><div class="log-head"><span class="small">T${l.week}</span><strong>${esc(l.title)}</strong></div><p>${esc(l.body)}</p></div>`).join('')||'<div class="empty">Brak zdarzeń.</div>'}</div>`;
@@ -121,19 +122,59 @@ function planPreview(p){
    <div class="${now.shortfall?'capacity-alert':'capacity-ok'}"><span class="small">${now.shortfall?'Brakuje do terminu':'Nadwyżka względem terminów'}</span><strong class="capacity-number">${now.shortfall||Math.max(0,cap.delivery-now.dueHours)}<small> h</small></strong><span class="small">${now.shortfall?'Zlecenia zagrożone opóźnieniem':'Wcześniejsza realizacja kolejnych zleceń'}</span></div>
   </div>
   <div class="utilization"><div class="util-track" role="img" aria-label="Podział czasu właściciela">${planFields.map(([key,label])=>`<span class="time-${key}" title="${label}: ${p[key]} h" style="width:${100*p[key]/Math.max(1,cap.owner)}%"></span>`).join('')}</div><div class="util-legend">${planFields.map(([key,label])=>`<span><i class="time-${key}"></i>${label.split(' ')[0]} ${p[key]} h</span>`).join('')}<span>Wolne ${Math.max(0,cap.owner-total)} h</span></div></div>
-  <div class="sales-insight"><div><span class="small">Pozyskiwanie po tej turze</span><strong>${leadRange(sales)} nowych ofert</strong><span class="small">Szacunek dla ${p.sales} h sprzedaży · ${sales.slots} wolnych miejsc po wygasaniu ofert</span></div>${now.shortfall&&delta?btn('Przesuń '+delta+' h na realizację','rebalance','','small secondary'):''}${now.shortfall&&delta?`<p class="small">Przesunięcie: ${delta-fromSales} h wolnego czasu + ${fromSales} h sprzedaży. Prognoza ofert: ${leadRange(sales)} → ${leadRange(after)}.</p>`:''}${academyHelp()&&now.shortfall&&!delta?'<p class="small">Brak wolnego czasu i czasu sprzedaży do przeniesienia. Rozważ inne przydziały, nadgodziny, zespół lub mniej kontraktów.</p>':''}</div>
+  <div class="sales-insight"><div><span class="small">Pozyskiwanie po tej turze</span><strong>${leadRange(sales)} nowych ofert</strong><span class="small">Szacunek dla ${p.sales} h sprzedaży · ${sales.slots} wolnych miejsc po wygasaniu ofert${sales.repeats?' · w tym powracający: '+sales.repeats:''}</span></div>${now.shortfall&&delta?btn('Przesuń '+delta+' h na realizację','rebalance','','small secondary'):''}${now.shortfall&&delta?`<p class="small">Przesunięcie: ${delta-fromSales} h wolnego czasu + ${fromSales} h sprzedaży. Prognoza ofert: ${leadRange(sales)} → ${leadRange(after)}.</p>`:''}${academyHelp()&&now.shortfall&&!delta?'<p class="small">Brak wolnego czasu i czasu sprzedaży do przeniesienia. Rozważ inne przydziały, nadgodziny, zespół lub mniej kontraktów.</p>':''}</div>
   ${cap.staffRaw!==cap.staff?note('Za mało administracji: zespół traci 30% swoich godzin.','warning'):''}
   <div class="schedule-heading"><strong>Harmonogram realizacji</strong><span class="small">kolejność według terminu</span></div>
   <div class="schedule-list">${rows.map((r,j)=>`<div class="schedule-row ${j===0?'current':''}"><span class="week-label">T${r.week} ${j===0?'<small>TERAZ</small>':''}</span><div><div class="load-track" role="img" aria-label="${r.used} z ${r.capacity} h wykorzystane"><span style="width:${r.capacity?100*r.used/r.capacity:0}%" class="${r.shortfall?'overload':'load-fill'}"></span></div><span class="small">${r.used}/${r.capacity} h pracy · do terminu ${r.dueHours} h</span></div><strong class="${r.shortfall?'negative':'positive'}">${r.shortfall?'−'+r.shortfall+' h':'✓ '+r.free+' h wolne'}</strong></div>${r.missed.length?`<div class="missed-list">${r.missed.map(c=>`<span>#${esc(c.id)} ${esc(serviceName(c))} · ${c.hours} h po terminie T${c.deadline}</span>`).join('')}</div>`:''}`).join('')}</div>
   <p class="small">T${state.week}: aktualne moce i podpisane umowy. Kolejne tygodnie: gdyby powtórzyć obecny plan i wydajność. Bez nowych ofert, zmian morale, zdarzeń, zrywania umów. Cykle zgodnie z umową; wydłużenie realizacji może przesunąć następny start. W przyszłych tygodniach administracja nie obejmuje dzisiejszych zużytych godzin. Oferty to szacunek, nie gwarancja.</p>`;
 }
+const explainedFields=['learning','admin','rest'];
+const oneDecimal=n=>Number(n.toFixed(1)).toLocaleString('pl-PL',{minimumFractionDigits:0,maximumFractionDigits:1});
+const signedPoints=n=>{const v=Number(n.toFixed(1));return (v>0?'+':v<0?'−':'')+oneDecimal(Math.abs(v));};
+function planEffectsText(s,p){
+  const e=ownerPlanEffects(s,p),a=e.admin;
+  const learningApplied=Math.min(e.learningGain,Math.max(0,100-s.skills));
+  const learning=s.skills>=100?'Kompetencje 100/100 · maksimum':
+    (learningApplied>0?'+'+oneDecimal(learningApplied)+' pkt z nauki':'Brak przyrostu z nauki')+
+    ' · po turze '+oneDecimal(e.skills)+'/100'+(a.skillBonus?' (z administracją)':'');
+  const adminDetails=[
+    a.paymentBonus?'Wpłaty +6 p.p.':'Brak bonusu wpłat',
+    ...(a.skillBonus&&s.skills+learningApplied<100?['premia nauki +'+oneDecimal(Math.min(a.skillBonus,100-s.skills-learningApplied))]:[]),
+    ...(a.teamPenalty?['zespół −30% mocy']:[]),
+    ...(a.moraleDelta?['morale '+(a.moraleDelta>0?'+1':'−2')]:[]),
+    ...(a.reputationRisk?['−1 reputacji, jeśli po turze pozostaną umowy']:[]),
+    ...(a.manualContacts?['do '+a.manualContacts+(a.manualContacts===1?' przypomnienia':' przypomnień')]:[]),
+    ...(adminUsed(s)?['wolne '+a.available+' h']:[]),
+  ];
+  const delta=e.energy-s.energy,limited=Math.abs(delta-e.energyPotential)>.001;
+  const rest='Energia '+oneDecimal(s.energy)+' → '+oneDecimal(e.energy)+' ('+signedPoints(delta)+' pkt)'+
+    (limited?' · limit '+oneDecimal(e.energy)+' (potencjał '+signedPoints(e.energyPotential)+')':'')+
+    (e.capacityFactor<1?' · czas pracy × '+pct(e.capacityFactor*100):'')+
+    (e.higherCostRisk?' · ryzyko kosztów ×4':'');
+  return {
+    learning:{text:learning,color:learningApplied>0?'positive':''},
+    admin:{text:adminDetails.join(' · '),color:a.teamPenalty||a.reputationRisk||a.moraleDelta<0?'negative':a.paymentBonus?'positive':''},
+    rest:{text:rest,color:delta<-.001||e.capacityFactor<1?'negative':delta>.001?'positive':''}
+  };
+}
+function planEffectsMarkup(id,effects){
+  const v=effects[id];return `<div id="plan-effect-${id}" class="plan-effect ${v.color}">${esc(v.text)}</div>`;
+}
+function refreshEffects(p,good){
+  const effects=good?planEffectsText(state,p):null;
+  for(const id of explainedFields){
+    const el=$('#plan-effect-'+id);if(!el)continue;
+    const v=effects?.[id];el.textContent=v?.text||'—';el.className='plan-effect '+(v?.color||'');
+  }
+}
 function planPanel(){
   let p=planDraft||state.plan,cap=ownerCapacity(state)+(p.overtime?10:0);
+  const effects=planEffectsText(state,state.plan);
   return panel('01 / Plan tygodnia i moce przerobowe',`<div class="planning-workspace"><form id="plan" class="plan-form"><div class="plan-title">Czas właściciela <strong id="capacity">${cap} h</strong></div>
-  ${planFields.map(([id,label])=>`<div class="plan-row"><label for="plan-${id}"><i class="time-${id}"></i>${label}</label><input id="plan-${id}" type="number" min="${id==='admin'?adminUsed(state):0}" max="100" step="1" name="${id}" value="${p[id]}" inputmode="numeric" aria-label="${label}"></div>`).join('')}
+  ${planFields.map(([id,label])=>`<div class="plan-row"><label for="plan-${id}"><i class="time-${id}"></i>${label}</label><input id="plan-${id}" type="number" min="${id==='admin'?adminUsed(state):0}" max="100" step="1" name="${id}" value="${p[id]}" inputmode="numeric" aria-label="${label}"${explainedFields.includes(id)?' aria-describedby="plan-effect-'+id+'"':''}></div>${explainedFields.includes(id)?planEffectsMarkup(id,effects):''}`).join('')}
   <label class="checkbox"><input type="checkbox" name="overtime" ${p.overtime?'checked':''}> +10 h nadgodzin (kosztem energii)</label><div id="plan-remaining" class="plan-remaining"><span>Nieprzydzielone godziny</span><strong>${cap-planTotal(p)} h</strong></div>
   <div class="row">${btn('Balans','preset','data-preset="balanced"','small ghost')}${btn('Sprzedaż','preset','data-preset="sales"','small ghost')}${btn('Realizacja','preset','data-preset="delivery"','small ghost')}${btn('Odpoczynek','preset','data-preset="rest"','small ghost')}</div>
-  ${adminUsed(state)?note('Wykorzystano już '+adminUsed(state)+' h administracji na przypomnienia o fakturach.'): ''}<p class="small">Godziny są Twoim budżetem: sprzedaż nie realizuje zamówień. Zespół pracuje dodatkowo. Przydział przechodzi na kolejny tydzień. Jeśli zmaleje limit, plan zostanie proporcjonalnie skrócony.</p></form><div class="plan-preview" id="plan-preview" aria-live="polite">${planPreview(state.plan)}</div></div>`,`<span class="week-marker">TYDZIEŃ ${state.week}</span>`,'planning');
+  ${adminUsed(state)?note('Wykorzystano już '+adminUsed(state)+' h administracji na przypomnienia o fakturach.'): ''}<p class="small plan-forecast-note">Prognozy przed zdarzeniami losowymi. Kompetencje wspierają wydajność, sprzedaż i płatności. Przypomnienia zużywają godziny administracji.</p><p class="small">Godziny są Twoim budżetem: sprzedaż nie realizuje zamówień. Zespół pracuje dodatkowo. Przydział przechodzi na kolejny tydzień. Jeśli zmaleje limit, plan zostanie proporcjonalnie skrócony.</p></form><div class="plan-preview" id="plan-preview" aria-live="polite">${planPreview(state.plan)}</div></div>`,`<span class="week-marker">TYDZIEŃ ${state.week}</span>`,'planning');
 }
 function dashboard(){
   const snap=snapshot(state),last=state.months.at(-1);
@@ -150,12 +191,12 @@ function endPanel(){
 function market(){
   const i=INDUSTRIES[state.industry];const available=state.status==='playing';
   return `<div class="titlebar"><div><div class="eyebrow">Market Agent</div><h2>Rynek i klienci</h2></div>${pill('Popyt '+pct(state.demand*100),state.demand>=1?'green':'amber')}</div><div class="grid3">
-  ${metric('Reputacja',format(state.reputation)+'/100','Więcej poleceń wraz z zaufaniem')}
+  ${metric('Reputacja',format(state.reputation)+'/100','Wpływa na liczbę ofert, ceny i zaliczki')}
   ${metric('Podpisane kontrakty',format(state.stats.signed),'Zrealizowane cykle: '+state.stats.completed)}
-  ${metric('Otwarty pipeline',state.leads.filter(l=>l.status==='open').length,'Wygasłe zapytania: '+state.stats.expired)}</div>
-  ${panel('Kanał pozyskiwania',`<div class="panel-pad stack"><p class="muted">Wybierz sposób dotarcia do potencjalnych klientów. Nowe oferty powstaną, gdy przeznaczysz godziny na sprzedaż w planie tygodnia.</p><div class="row">${i.channels.map((c,j)=>btn(esc(c),'channel',`data-channel="${j}" ${available?'':'disabled'}`,state.channel===j?'primary':'secondary')).join('')}</div><p class="small">Popyt zależy od branży, sezonu, reputacji, wiedzy i czasu. Obecny plan: ${state.plan.sales} h sprzedaży → ok. ${leadRange(salesForecast(state))} nowych zapytań. Zmień czas na pulpicie.</p></div>`)}
+  ${metric('Otwarty pipeline',state.leads.filter(l=>l.status==='open').length,'Oferty od powracających: '+(state.stats.repeatOffers||0))}</div>
+  ${panel('Kanał pozyskiwania',`<div class="panel-pad stack"><p class="muted">Wybierz sposób dotarcia do potencjalnych klientów. Sprzedaż generuje nowe oferty. Zadowoleni klienci mogą wrócić z kolejną ofertą bez dodatkowych godzin sprzedaży.</p><div class="row">${i.channels.map((c,j)=>btn(esc(c),'channel',`data-channel="${j}" ${available?'':'disabled'}`,state.channel===j?'primary':'secondary')).join('')}</div><p class="small">Popyt zależy od branży, sezonu, reputacji, wiedzy i czasu. Obecny plan: ${state.plan.sales} h sprzedaży → ok. ${leadRange(salesForecast(state))} nowych zapytań. Zmień czas na pulpicie.</p></div>`)}
   ${leadsPanel()}
-  ${panel('Historia sprzedaży',table(['Usługa','Segment','Cena za cykl','Status'],state.leads.slice().reverse().slice(0,40).map(l=>[esc(serviceName(l)),esc(SEGMENTS[l.segment].name),cash(l.price),pill(({open:'Otwarta',won:'Podpisana',rejected:'Odrzucona',lost:'Wycofana',expired:'Wygasła'})[l.status]||l.status,l.status==='won'?'green':'')])))}
+  ${panel('Historia sprzedaży',table(['Usługa','Segment','Cena za cykl','Status'],state.leads.slice().reverse().slice(0,40).map(l=>[esc(serviceName(l)),esc(SEGMENTS[l.segment].name)+(l.repeatOf?' · Powracający':''),cash(l.price),pill(({open:'Otwarta',won:'Podpisana',rejected:'Odrzucona',lost:'Wycofana',expired:'Wygasła'})[l.status]||l.status,l.status==='won'?'green':'')])))}
   `;
 }
 function table(headers,rows,empty='Brak danych.'){
@@ -172,6 +213,7 @@ function contractStatus(c){
   if(c.noticeEnd!=null&&['active','scheduled'].includes(c.status))return 'Wypowiedzenie do T'+(c.noticeEnd-1);
   if(c.endReason==='agreement')return 'Porozumienie';
   if(c.endReason==='breach')return 'Zerwany';
+  if(c.endReason==='client')return 'Klient zrezygnował';
   if(c.status==='complete'&&c.noticeEnd!=null)return 'Wypowiedziany';
   return c.status==='scheduled'?'Oczekuje na cykl':c.status==='active'&&c.late?'Po terminie':statusLabel[c.status];
 }
@@ -179,7 +221,7 @@ function contracts(){
   const active=activeContracts(state),s=state,late=active.filter(c=>c.status==='active'&&c.deadline<s.week);
   return `<div class="titlebar"><div><div class="eyebrow">Customer Agent</div><h2>Kontrakty i faktury</h2></div></div>
   <div class="grid3">${metric('Pozostała praca',format(backlog(s))+' h','Najbliższe cykle umów')}${metric('Należności',cash(receivables(s)),'Środki jeszcze nie wpłynęły')}${metric('Po terminie teraz',late.length,late.reduce((n,c)=>n+c.remaining,0)+' h · '+s.stats.lateDeliveries+' tygodni opóźnień narastająco',late.length?'warn':'')}</div>
-  ${panel('Aktywne kontrakty',active.length?`<div class="panel-pad grid2">${active.slice().sort((a,b)=>a.deadline-b.deadline).map(c=>`<article class="list-card"><div class="row between"><strong>${esc(serviceName(c))} <span class="small">#${esc(c.id)}</span></strong>${pill(contractStatus(c),c.late||c.noticeEnd!=null?'amber':'blue')}</div><span class="small">${esc(recurrenceSummary(c))}</span><div class="metric-line"><span>Cena / cykl</span><strong>${cash(c.price)}</strong></div><div class="metric-line"><span>Do wykonania</span><strong>${c.remaining} h / ${c.hours} h</strong></div><progress value="${Math.max(0,c.hours-c.remaining)}" max="${c.hours}" aria-label="Wykonanie"></progress><div class="metric-line"><span>${c.status==='scheduled'?'Kolejny start / termin':'Termin realizacji'}</span><strong>${c.status==='scheduled'?'T'+c.nextCycle+' / ':''}koniec T${c.deadline}${recurring(c)?' · '+cycleLabel(c):''}</strong></div><div class="row between"><span class="small">Płatność reszty ${c.pay*7} dni po wykonaniu</span>${btn('Zarządzaj →','manage-contract',`data-id="${esc(c.id)}" ${s.status==='playing'?'':'disabled'}`,'small secondary')}</div></article>`).join('')}</div>`:'<div class="empty">Nie masz aktywnych kontraktów.</div>')}
+  ${panel('Aktywne kontrakty',active.length?`<div class="panel-pad grid2">${active.slice().sort((a,b)=>a.deadline-b.deadline).map(c=>`<article class="list-card"><div class="row between"><strong>${esc(serviceName(c))} <span class="small">#${esc(c.id)}</span></strong>${pill(contractStatus(c),c.late||c.noticeEnd!=null?'amber':'blue')}</div><span class="small">${esc(recurrenceSummary(c))}</span><div class="metric-line"><span>Cena / cykl</span><strong>${cash(c.price)}</strong></div><div class="metric-line"><span>Do wykonania</span><strong>${c.remaining} h / ${c.hours} h</strong></div><progress value="${Math.max(0,c.hours-c.remaining)}" max="${c.hours}" aria-label="Wykonanie"></progress><div class="metric-line"><span>${c.status==='scheduled'?'Kolejny start / termin':'Termin realizacji'}</span><strong>${c.status==='scheduled'?'T'+c.nextCycle+' / ':''}koniec T${c.deadline}${recurring(c)?' · '+cycleLabel(c):''}</strong></div>${c.status==='active'&&missedWeeks(c)>0?`<div class="small negative">Rabat ${pct(currentDiscount(c)*100)} · ryzyko zerwania przy kolejnym niedotrzymaniu terminu: ${pct(cancellationRisk(c)*100)}</div>`:''}<div class="row between"><span class="small">Płatność reszty ${c.pay*7} dni po wykonaniu</span>${btn('Zarządzaj →','manage-contract',`data-id="${esc(c.id)}" ${s.status==='playing'?'':'disabled'}`,'small secondary')}</div></article>`).join('')}</div>`:'<div class="empty">Nie masz aktywnych kontraktów.</div>')}
   ${panel('Faktury i należności',table(['Usługa','Pozostała kwota','Zapłata','Status','Akcja'],s.invoices.slice().reverse().slice(0,70).map(i=>[esc(serviceName(i))+' <span class="small">#'+esc(i.contractId)+'</span>',cash(i.amount),i.status==='paid'?'T'+(i.paidWeek||i.due):'T'+i.due+(i.firstDue!==i.due?' (pierw. T'+i.firstDue+')':''),pill(i.status==='open'&&i.firstDue<s.week?'Po terminie':statusLabel[i.status],i.status==='paid'?'green':i.status==='writtenoff'?'red':i.firstDue<=s.week?'amber':''),i.status==='open'&&i.firstDue<=s.week&&s.status==='playing'?btn(i.lastFollowup===s.week?'Kontakt wykonany':'Przypomnij…','invoice-dialog',`data-id="${esc(i.id)}" ${i.lastFollowup===s.week?'disabled':''}`,'small secondary'):'—']), 'Faktura powstaje po zakończeniu usługi. Zaliczka wpływa wcześniej.'))}
   ${panel('Historia kontraktów',table(['Usługa','Typ','Cena / cykl','Cykle ukończone','Status'],s.contracts.filter(c=>!['active','scheduled'].includes(c.status)).slice().reverse().map(c=>[esc(serviceName(c))+' #'+esc(c.id),esc(contractType(c)),cash(c.price),contractKind(c)==='ongoing'?c.completedCycles:c.completedCycles+'/'+c.cycles,pill(contractStatus(c),c.status==='complete'?'green':'red')])))}
   `;
@@ -188,13 +230,15 @@ function contractDetails(id){
  const c=activeContracts(state).find(x=>x.id===id);if(!c)return closeModal();
  const active=c.status==='active',attrs=`data-id="${esc(id)}"`,refund=cancellationRefund(c),discount=active?currentDiscount(c):0,exit=breakFee(c)+refund,mutual=agreementFee(c)+refund;
  modal(esc(serviceName(c))+' · #'+esc(id),`<p class="small">${esc(recurrenceSummary(c))} · ${contractStatus(c)}</p>
- <div class="terms-block"><div class="metric-line"><span>Pozostała praca</span><strong>${c.remaining} h</strong></div><div class="metric-line"><span>Termin wykonania</span><strong>koniec T${c.deadline}</strong></div><div class="metric-line"><span>Cena po uzgodnionym rabacie</span><strong>${cash(Math.max(active?c.advancePaid||0:0,Math.round(c.price*(1-discount))))}</strong></div>
+ <div class="terms-block"><div class="metric-line"><span>Pozostała praca</span><strong>${c.remaining} h</strong></div><div class="metric-line"><span>Termin wykonania</span><strong>koniec T${c.deadline}</strong></div><div class="metric-line"><span>Cena po dotychczasowym rabacie</span><strong>${cash(Math.max(active?c.advancePaid||0:0,Math.round(c.price*(1-discount))))}</strong></div>
+ ${active&&discount>0?`<div class="metric-line"><span>Rabat w bieżącym cyklu</span><strong>${pct(discount*100)}</strong></div>`:''}
+ ${active&&c.remaining>0?`<p class="small">Każdy niedotrzymany tydzień: rosnący rabat do 20%, −3 pkt reputacji lub rezygnacja klienta (−10 pkt i zwrot zaliczki). Przy kolejnym niedotrzymanym tygodniu ryzyko rezygnacji: ${pct(cancellationRisk(c)*100)}. Piąty niedotrzymany tydzień oznacza zerwanie.</p>`:''}
  <div class="metric-line"><span>Zaliczka do zwrotu przy zerwaniu</span><strong>${cash(refund)}</strong></div>${c.noticeEnd!=null?note('Nie rozpocznie się żaden cykl od T'+c.noticeEnd+'. Rozpoczęte zlecenie pozostaje do wykonania.'):''}</div>
- ${active&&c.remaining>0?`<div class="section-label">REALIZACJA</div><div class="action-list"><div><div><strong>Uzgodnij nowy termin</strong><p>Klient może odmówić. W razie zgody: rabat 5% za cykl. Jedna próba na cykl.</p></div>${btn('Negocjuj','extend-dialog',attrs+(c.extensionUsed?' disabled':''),'secondary small')}</div><div><div><strong>Podwykonawca</strong><p>Dostępność podwykonawców: ${subcontractAvailable(state)} h w tej turze. Koszt gotówkowy, bez godzin Twoich i pracowników.</p></div>${btn('Zleć pracę','subcontract-dialog',attrs+(subcontractAvailable(state)<1?' disabled':''),'secondary small')}</div></div>`:''}
+ ${active&&c.remaining>0?`<div class="section-label">REALIZACJA</div><div class="action-list"><div><div><strong>Uzgodnij nowy termin</strong><p>Klient może odmówić. W razie zgody: rabat minimum 5% za cykl. Wcześniejsze kary pozostają. Jedna próba na cykl.</p></div>${btn('Negocjuj','extend-dialog',attrs+(c.extensionUsed?' disabled':''),'secondary small')}</div><div><div><strong>Podwykonawca</strong><p>Dostępność podwykonawców: ${subcontractAvailable(state)} h w tej turze. Koszt gotówkowy, bez godzin Twoich i pracowników.</p></div>${btn('Zleć pracę','subcontract-dialog',attrs+(subcontractAvailable(state)<1?' disabled':''),'secondary small')}</div></div>`:''}
  <div class="section-label">ZAKOŃCZENIE WSPÓŁPRACY</div><div class="action-list">
  ${recurring(c)?`<div><div><strong>Wypowiedzenie umowy</strong><p>4 tygodnie, bez kary; realizujesz cykle rozpoczęte przed końcem okresu.</p></div>${btn('Wypowiedz','notice-dialog',attrs+(c.noticeEnd!=null?' disabled':''),'secondary small')}</div>`:''}
  <div><div><strong>Porozumienie stron</strong><p>Jeśli klient się zgodzi: koszt ${cash(mutual)} (rekompensata 5% + zwrot zaliczki), −1 pkt reputacji.</p></div>${btn('Zaproponuj','mutual-dialog',attrs+(c.agreementOffered?' disabled':''),'secondary small')}</div>
- <div><div><strong>Natychmiastowe zerwanie</strong><p>Koszt ${cash(exit)} (kara 15% + zwrot zaliczki), −8 pkt reputacji.</p></div>${btn('Zerwij','break-dialog',attrs,'danger small')}</div></div>
+ <div><div><strong>Natychmiastowe zerwanie</strong><p>Koszt ${cash(exit)} (kara 15% + zwrot zaliczki), −10 pkt reputacji.</p></div>${btn('Zerwij','break-dialog',attrs,'danger small')}</div></div>
  <p class="small">Zakończenie umowy nie anuluje już wystawionych faktur. Poniesione koszty nie wracają.</p>`);
 }
 function invoiceDetails(id){
@@ -297,15 +341,15 @@ function offerRisk(l){
   const risk=!!firstMiss||worsens;
   return `<div class="offer-forecast ${risk?'risk':'safe'}"><div class="row between"><strong>${risk?'Ryzyko portfela po podpisaniu':'Prognoza portfela po podpisaniu'}</strong><strong>${wanted?'Wykonanie T'+wanted.week:'Nieukończone w horyzoncie'}</strong></div>
   <div class="small">Termin: koniec T${deadline} · moce ${due.capacity} h/tydz. · zaległa praca w T${deadline}: ${earlier.shortfall} → ${due.shortfall} h.</div>
-  ${risk?'<div>Przy obecnym planie zlecenie może spóźnić się lub opóźnić inne umowy. </div>':'<div>Nowe zlecenie mieści się w prognozowanych mocach. Możesz nadal mieć wcześniejsze zaległości.</div>'}
+  ${risk?'<div>Przy obecnym planie zlecenie może spóźnić się lub opóźnić inne umowy. Opóźnienia obniżają cenę i reputację, a klient może zrezygnować.</div>':'<div>Nowe zlecenie mieści się w prognozowanych mocach. Możesz nadal mieć wcześniejsze zaległości.</div>'}
   ${recurring(l)?`<div class="small">Prognoza kolejnych cykli na ${weeks} tygodni · ${firstMiss?'ryzyko niedoboru od T'+firstMiss.week:'brak przewidywanego opóźnienia nowej umowy'}</div>`:''}
-  <div class="small">Symulacja według ostatniego poprawnego planu i stałej wydajności, bez nowych umów ani zdarzeń.</div></div>`;
+  <div class="small">Symulacja według ostatniego poprawnego planu i stałej wydajności, bez nowych umów, zdarzeń ani rezygnacji klientów.</div></div>`;
 }
 function leadDetails(id,message=''){
   const l=state.leads.find(x=>x.id===id&&x.status==='open');
   if(!l){closeModal();render();return;}
   const margin=l.price-l.cost;
-  modal(esc(serviceName(l))+' · #'+esc(l.id),`<div class="row between"><span class="small">${esc(SEGMENTS[l.segment].name)} · oferta ważna do końca T${l.expires}${' · '+contractType(l)}</span><strong class="week-marker">TYDZIEŃ ${state.week}</strong></div>
+  modal(esc(serviceName(l))+' · #'+esc(l.id),`<div class="row between"><span class="small">${esc(SEGMENTS[l.segment].name)}${l.repeatOf?' · Powracający klient':''} · oferta ważna do końca T${l.expires}${' · '+contractType(l)}</span><strong class="week-marker">TYDZIEŃ ${state.week}</strong></div>
   <section class="terms-block"><div class="section-label">1 / OBOWIĄZUJĄCE WARUNKI OFERTY</div><div class="grid2 terms-highlight"><div><span class="small">Cena za cykl</span><h2>${cash(l.price)}</h2><span class="small">Koszt ${cash(l.cost)} · marża ${cash(margin)} (${cash(margin/l.hours)}/h)</span></div><div><span class="small">Termin wykonania przy podpisaniu teraz</span><h2>koniec T${deadlineFor(state.week,l.duration)}</h2><span class="small">${l.duration} tyg. (T${state.week} to pierwszy tydzień)</span></div></div>
   <div class="metric-line"><span>Typ umowy</span><strong>${esc(recurrenceSummary(l))}</strong></div>${recurring(l)?`<div class="metric-line"><span>Planowana wartość / 4 tyg. *</span><strong>${cash(l.price*(contractKind(l)==='weekly'?4:contractKind(l)==='legacy'?Math.min(4,l.cycles):1))}</strong></div><div class="small">* Szacunek przy terminowej realizacji i aktywnej umowie, nie gwarancja wpłaty. Rezerwacja pracy: ${l.hours} h na każdy cykl. Wypowiedzenie 4 tyg., porozumienie lub zerwanie z rekompensatą.</div>`: ''}<div class="metric-line"><span>Praca na cykl</span><strong>${l.hours} h</strong></div><div class="metric-line"><span>Zaliczka na początku cyklu</span><strong>${cash(l.price*l.advance)} (${pct(l.advance*100)})</strong></div><div class="metric-line"><span>Płatność reszty (po wykonaniu, nie od podpisania)</span><strong>${l.pay} tyg. później</strong></div><div class="metric-line"><span>Natychmiastowa zmiana gotówki</span><strong class="${sign(l.price*l.advance-l.cost)}">${cash(l.price*l.advance-l.cost)}</strong></div></section>
   ${offerRisk(l)}
@@ -352,6 +396,7 @@ function refreshPlan(){
  $('#capacity').textContent=cap+' h';
  const el=$('#plan-remaining');el.className='plan-remaining '+(good?'valid':'invalid');el.innerHTML=`<span>${good?'Pozostałe godziny':'Sprawdź przydział'}</span><strong>${Number.isFinite(remaining)?remaining+' h':'—'}</strong>`;
  if(good&&JSON.stringify(p)!==JSON.stringify(state.plan)){updatePlan(state,p);commit();}
+ refreshEffects(p,good);
  const preview=$('#plan-preview');
  if(preview)preview.innerHTML=good?planPreview(p):note('Sprawdź limit czasu i wartości. Administracja nie może być niższa niż już zużyte '+adminUsed(state)+' h.','warning');
 
@@ -441,11 +486,11 @@ document.addEventListener('click',async e=>{
   if(['extend-dialog','subcontract-dialog','notice-dialog','mutual-dialog','break-dialog'].includes(a)){
     const c=activeContracts(state).find(x=>x.id===id);if(!c)return;
     const attrs=`data-id="${esc(id)}"`,refund=cancellationRefund(c);
-    if(a==='extend-dialog'){modal('Uzgodnij nowy termin · '+esc(serviceName(c)),`<p>W razie zgody rabat 5% za ten cykl. Klient może odmówić. Próba tylko raz na cykl.</p><form id="extend" data-id="${esc(id)}" class="stack"><label class="field"><span>Proponowany termin</span><select name="weeks">${[1,2,3].map(w=>`<option value="${w}">koniec T${Math.max(state.week,c.deadline)+w} · szansa ok. ${pct(extensionChance(state,c,w)*100)}</option>`).join('')}</select></label><div class="dialog-actions">${btn('Wróć','manage-contract',attrs,'ghost')}<button class="btn primary" type="submit">Wyślij prośbę</button></div></form>`);return;}
+    if(a==='extend-dialog'){modal('Uzgodnij nowy termin · '+esc(serviceName(c)),`<p>W razie zgody rabat minimum 5% za ten cykl; dotychczasowe rabaty i opóźnienia nie znikają. Klient może odmówić. Próba tylko raz na cykl.</p><form id="extend" data-id="${esc(id)}" class="stack"><label class="field"><span>Proponowany termin</span><select name="weeks">${[1,2,3].map(w=>`<option value="${w}">koniec T${Math.max(state.week,c.deadline)+w} · szansa ok. ${pct(extensionChance(state,c,w)*100)}</option>`).join('')}</select></label><div class="dialog-actions">${btn('Wróć','manage-contract',attrs,'ghost')}<button class="btn primary" type="submit">Wyślij prośbę</button></div></form>`);return;}
     if(a==='subcontract-dialog'){const maxH=Math.min(c.remaining,subcontractAvailable(state)),hrs=Math.max(1,Math.min(maxH,8));if(maxH<1)return;modal('Podwykonawca · '+esc(serviceName(c)),`<p>Podwykonawca wykona wybraną część pracy teraz. Rozliczenie ukończonego cyklu nastąpi przy zakończeniu tygodnia. Koszt ponosisz teraz.</p><form id="subcontract" data-id="${esc(id)}" class="stack"><label class="field"><span>Godziny pracy (maks. ${maxH})</span><input name="hours" type="number" min="1" max="${maxH}" value="${hrs}" required></label><div id="subcontract-estimate" class="notice">Koszt: ${cash(subcontractCost(c,hrs))} · pozostała gotówka: ${cash(state.companyCash-subcontractCost(c,hrs))}</div><div class="dialog-actions">${btn('Wróć','manage-contract',attrs,'ghost')}<button class="btn primary" type="submit">Zleć wykonanie</button></div></form>`);return;}
     if(a==='notice-dialog'){confirmModal('Wypowiedzieć kontrakt?','Umowa wiąże do końca T'+(state.week+3)+'. Cykl rozpoczęty przed tym terminem musi zostać ukończony. Nie ma kary umownej.','notice_contract','Wypowiedz',attrs);return;}
     if(a==='mutual-dialog'){confirmModal('Zaproponować porozumienie?','Szansa zgody ok. '+pct(agreementChance(state,c)*100)+'. Po zgodzie zapłacisz '+cash(agreementFee(c)+refund)+' (rekompensata i ewentualny zwrot zaliczki). Reputacja −1 pkt. Po odmowie umowa trwa.','mutual_end','Złóż propozycję',attrs);return;}
-    if(a==='break-dialog'){confirmModal('Zerwać natychmiast?','Zapłacisz '+cash(breakFee(c)+refund)+' (kara i ewentualny zwrot zaliczki). Reputacja −8 pkt. Wcześniejsze faktury nie znikną.','break_contract','Zerwij umowę',attrs,true);return;}
+    if(a==='break-dialog'){confirmModal('Zerwać natychmiast?','Zapłacisz '+cash(breakFee(c)+refund)+' (kara i ewentualny zwrot zaliczki). Reputacja −10 pkt. Wcześniejsze faktury nie znikną.','break_contract','Zerwij umowę',attrs,true);return;}
   }
   if(['notice_contract','mutual_end','break_contract'].includes(a)){perform(a,{id});return;}
   if(a==='continue-year'){const r=continueCampaign(state);if(r.ok){commit();planDraft=null;render();record(state,'start','continue');startTiming(true);showToast(r.message);}return;}

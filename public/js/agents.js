@@ -1,5 +1,5 @@
-import {contractKind,contractType,scheduleNext,mayStart,maxDuration,currentDiscount,serviceName} from './contracts.js';
-import {policy,costBreakdown,adminRemaining} from './policies.js';
+import {contractKind,contractType,scheduleNext,mayStart,maxDuration,currentDiscount,serviceName,missedWeeks,cancellationRisk} from './contracts.js';
+import {policy,costBreakdown,adminEffects} from './policies.js';
 import {INDUSTRIES, DIFFICULTIES, SEGMENTS, EVENTS, GOALS} from './data.js';
 export const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 export const money=n=>Math.round(n);
@@ -31,25 +31,28 @@ export const backlog=s=>activeContracts(s).reduce((a,c)=>a+c.remaining,0);
 export const owed=s=>openInvoices(s).filter(i=>i.firstDue<s.week).reduce((a,i)=>a+i.amount,0);
 export const monthlyOverhead=s=>costBreakdown(s).total;
 export const weeklyPayroll=s=>s.employees.reduce((a,e)=>a+e.pay,0);
-export const ownerCapacity=s=>Math.max(8,Math.round((s.employment==='fulltime'?40:s.ownerHours)*(s.energy<25?.7:s.energy<45?.85:1)-s.ownerPenalty));
+export const energyCapacityFactor=energy=>energy<25?.7:energy<45?.85:1;
+export const ownerCapacity=s=>Math.max(8,Math.round((s.employment==='fulltime'?40:s.ownerHours)*energyCapacityFactor(s.energy)-s.ownerPenalty));
 export const staffCapacity=s=>Math.max(0,Math.round(s.employees.reduce((a,e)=>a+e.hours*(.65+e.morale/200),0)-s.staffPenalty));
 export const efficiency=s=>clamp(1+s.efficiency+s.skills*.003+policy(s,'workspace').efficiency,.75,1.8);
-export const staffEffectiveCapacity=(s,p)=>s.employees.length&&adminRemaining(s,p)<Math.min(3,s.employees.length)?Math.round(staffCapacity(s)*.7):staffCapacity(s);
+export const staffEffectiveCapacity=(s,p)=>adminEffects(s,p).teamPenalty?Math.round(staffCapacity(s)*.7):staffCapacity(s);
 export const deliveryCapacity=(s,p,staff=staffEffectiveCapacity(s,p))=>Math.round((p.delivery+staff)*efficiency(s));
 export function marketLeadEstimate(s,p){
   const i=INDUSTRIES[s.industry],channelFactor=([1,1.08,.92][s.channel]||1)*(s.channel===0&&s.reputation>45?1.15:1);
-  return p.sales/3.5*i.demand*s.demand*channelFactor*(.78+s.skills/140+s.reputation/180)*policy(s,'marketing').factor;
+  return p.sales/3.5*i.demand*s.demand*channelFactor*(.88+s.skills/140)*(.55+s.reputation*.009)*policy(s,'marketing').factor;
 }
-export function newLead(s,forceSegment=null){
+// A returning customer has their own stable identity and one outstanding follow-up per completed contract.
+export const repeatReady=s=>s.contracts.filter(c=>c.status==='complete'&&c.repeatDue!=null&&c.repeatDue<=s.week&&c.repeatExpiry>=s.week&&!c.repeatStatus).sort((a,b)=>a.repeatDue-b.repeatDue);
+export function newLead(s,forceSegment=null,source=null){
   if(s.leads.filter(l=>l.status==='open').length>=12)return null;
   const i=INDUSTRIES[s.industry];
   const r=rand(s), seg=forceSegment|| (r<.19&&s.week>=4?'corp':r<.43?'local':r<.58&&s.reputation>30?'referral':'private');
   const d=SEGMENTS[seg];
   const hours=Math.max(6,Math.round(i.minHours*between(s,...d.hours)/2)*2);
-  const price=Math.max(300,Math.round(hours*i.rate*between(s,...d.price)*(1+s.reputation/400)/50)*50);
+  const price=Math.max(300,Math.round(hours*i.rate*between(s,...d.price)*(.82+s.reputation*.0045)/50)*50);
   const cost=Math.max(30,money(price*clamp(i.costRatio+s.costMod+policy(s,'materials').cost+between(s,-.025,.035),.045,.55)));
   const pay=int(s,...d.pay);
-  const advance=Math.round(between(s,...d.advance)*20)*5/100;
+  const advance=clamp(Math.round(between(s,...d.advance)*(.65+s.reputation*.007)*20)*5/100,0,.8);
   let duration=clamp(Math.ceil(hours/Math.max(10,ownerCapacity(s)*.75+staffCapacity(s)*.7))+int(s,0,1),1,8);
   // Only business customers offer the explicitly recurring agreement types.
   let kind='oneoff',cycles=1;
@@ -59,7 +62,8 @@ export function newLead(s,forceSegment=null){
     else if(offer<.24){kind='monthly';cycles=3;duration=Math.min(duration,4);}
     else if(offer<.34){kind='ongoing';duration=Math.min(duration,4);}
   }
-  const l={id:'L'+(++s.seq),segment:seg,service:pick(s,i.services),price,cost,hours,pay,advance,duration,cycles,kind,qualityBonus:policy(s,'materials').quality,expires:s.week+int(s,2,4),status:'open',negotiated:false,basePrice:price,basePay:pay,baseAdvance:advance,baseDuration:duration, reliability:d.reliability};
+  const l={id:'L'+(++s.seq),segment:seg,service:source?serviceName(source):pick(s,i.services),price,cost,hours,pay,advance,duration,cycles,kind,qualityBonus:policy(s,'materials').quality,expires:s.week+int(s,2,4),status:'open',negotiated:false,basePrice:price,basePay:pay,baseAdvance:advance,baseDuration:duration, reliability:d.reliability};
+  if(source)Object.assign(l,{repeatOf:source.id,customerKey:source.customerKey||source.id});
   s.leads.push(l); return l;
 }
 export const MarketAgent={
@@ -72,11 +76,19 @@ export const MarketAgent={
     let count=Math.floor(expected)+(rand(s)<expected%1?1:0);
     if(s.reputation>55&&rand(s)<.24) count++;
     count=clamp(count,0,5);
-    let created=0;
-    for(let j=0;j<count;j++)if(newLead(s))created++;
+    for(const c of s.contracts)if(c.repeatDue!=null&&!c.repeatStatus&&c.repeatExpiry<s.week)c.repeatStatus='expired';
+    let returning=0,created=0;
+    for(const c of repeatReady(s)){
+      if(returning>=5)break;
+      const l=newLead(s,c.segment,c);if(!l)break;
+      c.repeatStatus='offered';returning++;
+      s.stats.repeatOffers=(s.stats.repeatOffers||0)+1;
+      log(s,'Powracający klient',`${l.service} [${l.id}]: klient z umowy ${c.id} wraca z nową ofertą, bez godzin sprzedaży.`,'good');
+    }
+    for(let j=0;j<Math.min(count,5-returning);j++)if(newLead(s))created++;
     if(created)log(s,'Nowe kontakty',`Rynek: ${created} nowych zapytań po ${plan.sales} h sprzedaży.`,'good');
-    else if(plan.sales>0)log(s,'Brak nowych zapytań','Rynek nie dał rezultatu w tym tygodniu. Testuj ofertę, kanał i czas.');
-    return created;
+    else if(plan.sales>0&&!returning)log(s,'Brak nowych zapytań','Rynek nie dał rezultatu w tym tygodniu. Testuj ofertę, kanał i czas.');
+    return created+returning;
   }
 };
 export const CustomerAgent={
@@ -100,7 +112,7 @@ export const CustomerAgent={
     return {ok:true,code:'counter',message:'Klient odrzucił nowe warunki, pozostaje przy pierwotnej ofercie.'};
   },
   startCycle(s,c){
-    c.status='active';c.remaining=c.hours;c.deadline=s.week+c.duration-1;c.cycleStart=s.week;c.late=false;c.lateWeeks=0;c.cycleDiscount=0;c.extensionUsed=false;c.agreementOffered=false;
+    c.status='active';c.remaining=c.hours;c.deadline=s.week+c.duration-1;c.cycleStart=s.week;c.late=false;c.lateWeeks=0;c.delayWeeks=0;c.cycleDiscount=0;c.extensionUsed=false;c.agreementOffered=false;
     c.advancePaid=money(c.price*c.advance);
     if(c.advancePaid)entry(s,'Zaliczka · '+c.service,c.advancePaid,{category:'advance'});
     spend(s,'Koszt realizacji · '+c.service,c.cost,'direct');
@@ -121,25 +133,38 @@ export const CustomerAgent={
     for(const c of activeContracts(s).filter(c=>c.status==='active').sort((a,b)=>a.deadline-b.deadline)){
       const used=Math.min(c.remaining,available);c.remaining-=used;available-=used;
       if(c.remaining===0){
-        const late=c.lateWeeks>0||s.week>c.deadline;
-        const price=Math.max(c.advancePaid,money(c.price*(1-Math.max(currentDiscount(c),late?.05:0))));
+                // Old saves have lateWeeks but not delayWeeks; the current cycle retains accrued delays.
+        c.delayWeeks=Math.max(missedWeeks(c),s.week-c.deadline);
+        const late=c.delayWeeks>0;
+        const price=Math.max(c.advancePaid,money(c.price*(1-currentDiscount(c))));
         entry(s,'Przychód · '+c.service,0,{category:'revenue',revenue:price});
         const balance=price-c.advancePaid;
         if(balance>0){
           s.invoices.push({id:'F'+(++s.seq),contractId:c.id,service:c.service,amount:balance,original:balance,due:s.week+c.pay,firstDue:s.week+c.pay,status:'open',delays:0,reliability:c.reliability});
         }
         s.stats.completed++;c.completedCycles++;
-        s.reputation=clamp(s.reputation+(late?0:3+(c.qualityBonus||0)),0,100);
-        log(s,'Zlecenie zrealizowane',`${c.service} [${c.id}]: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.`,late?'warn':'good');
+        const repGain=late?0:Math.min(100-s.reputation,Math.max(0,1+(c.qualityBonus||0)));
+        s.reputation=clamp(s.reputation+repGain,0,100);
+        const discountLost=c.price-price;
+        if(late)c.hadDelays=true;
+        log(s,'Zlecenie zrealizowane',`${c.service} [${c.id}]: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.${discountLost>0?' Rabat: '+discountLost.toLocaleString('pl-PL')+' zł.':''} ${late?'Bez odbudowy reputacji.':'Reputacja +'+repGain+' pkt.'}`,late?'warn':'good');
         scheduleNext(c,s.week);
+        // Satisfied clients may return, but only when the original commitment is fulfilled
+        // and the customer was not lost to delays or notice.
+        if(c.status==='complete'&&!c.hadDelays&&!late&&c.noticeEnd==null&&rand(s)<.15+s.reputation*.003){
+          c.repeatDue=s.week+int(s,2,5);c.repeatExpiry=c.repeatDue+3;
+        }
       }else if(s.week>=c.deadline){
-        c.late=true;c.lateWeeks++;
-        s.reputation=clamp(s.reputation-2,0,100);s.stats.lateDeliveries++;
-        log(s,'Niedotrzymany termin',`${c.service} [${c.id}]: termin do końca T${c.deadline}, pozostało ${c.remaining} h. Reputacja spada; możliwy rabat za opóźnienie.`,'warn');
-        if(c.lateWeeks>=5){
-          c.status='cancelled';c.remaining=0;if(c.advancePaid)entry(s,'Zwrot zaliczki · '+c.service,-c.advancePaid,{category:'refund'});
-          s.stats.cancelled++;s.reputation=clamp(s.reputation-5,0,100);
-          log(s,'Zerwany kontrakt','Po długim opóźnieniu klient rezygnuje. Poniesione koszty nie wracają.','danger');
+        c.delayWeeks=missedWeeks(c)+1;c.late=true;c.lateWeeks=(c.lateWeeks||0)+1;c.hadDelays=true;
+        s.stats.lateDeliveries++;
+        const risk=cancellationRisk(c,c.delayWeeks);
+        if(risk===1||rand(s)<risk){
+          c.status='cancelled';c.remaining=0;c.endReason='client';if(c.advancePaid)entry(s,'Zwrot zaliczki · '+c.service,-c.advancePaid,{category:'refund'});
+          s.stats.cancelled++;s.reputation=clamp(s.reputation-10,0,100);
+          log(s,'Klient zerwał kontrakt',`${c.service} [${c.id}]: ${c.delayWeeks}. niedotrzymany tydzień, zwrot zaliczki ${c.advancePaid} zł. Poniesione koszty nie wracają. Reputacja −10 pkt.`,'danger');
+        }else{
+          s.reputation=clamp(s.reputation-3,0,100);
+          log(s,'Niedotrzymany termin',`${c.service} [${c.id}]: pozostało ${c.remaining} h. Rabat wzrósł do ${Math.round(currentDiscount(c)*100)}%, reputacja −3 pkt. Kolejny niedotrzymany tydzień: ${Math.round(cancellationRisk(c)*100)}% ryzyka zerwania.`,'warn');
         }
       }
     }
@@ -148,7 +173,7 @@ export const CustomerAgent={
   collect(s,plan){
     for(const i of openInvoices(s)){
       if(i.due>s.week)continue;
-      const chance=clamp(i.reliability-.07+(adminRemaining(s,plan)>=2?.06:0)+s.skills/550-i.delays*.045,.47,.99);
+      const chance=clamp(i.reliability-.07+adminEffects(s,plan).paymentBonus+s.skills/550-i.delays*.045,.47,.99);
       if(rand(s)<chance){
         entry(s,'Wpłata · '+i.service,i.amount,{category:'payment'});i.paidWeek=s.week;i.amount=0;i.status='paid';s.stats.paid++;
         log(s,'Płatność otrzymana',`${i.service}: środki trafiły do kasy firmy.`,'good');
@@ -169,8 +194,9 @@ export const HRAgent={
   turn(s,plan){
     const payroll=weeklyPayroll(s);if(payroll)spend(s,'Wynagrodzenia zespołu',payroll,'payroll');
     const staff=staffEffectiveCapacity(s,plan);
-    if(s.employees.length && adminRemaining(s,plan)<Math.min(3,s.employees.length)){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
-    for(const e of s.employees){e.morale=clamp(e.morale+(adminRemaining(s,plan)>=2?1:-2),20,100);}
+    const effects=adminEffects(s,plan);
+    if(effects.teamPenalty){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
+    for(const e of s.employees){e.morale=clamp(e.morale+effects.moraleDelta,20,100);}
     return staff;
   },
   hire(s,type){
@@ -250,6 +276,16 @@ export function applyEffects(s,effects,label){
     }
   }
 }
+// Deterministic part of end-of-week energy/learning. Events and random costs are not forecast.
+export function ownerPlanEffects(s,plan=s.plan){
+  const used=plan.sales+plan.delivery+plan.learning+plan.admin;
+  const reference=s.employment==='fulltime'?38:s.ownerHours;
+  const admin=adminEffects(s,plan),learningGain=plan.learning*.55;
+  const energyRaw=s.energy+2+plan.rest*.9-Math.max(0,used-reference*.73)*.65-(plan.overtime?6:0);
+  const energy=clamp(energyRaw,0,100),skills=clamp(s.skills+learningGain+admin.skillBonus,0,100);
+  return {used,admin,learningGain,energy,skills,energyPotential:energyRaw-s.energy,
+    capacityFactor:energyCapacityFactor(energy),higherCostRisk:energy<35};
+}
 export const RiskAgent={
   openWeek(s){
     s.ownerPenalty=0;s.staffPenalty=0;
@@ -275,15 +311,14 @@ export const RiskAgent={
     return {ok:true,message:choice.explain,eventId:event.id};
   },
   turn(s,plan){
-    const used=plan.sales+plan.delivery+plan.learning+plan.admin;
-    const reference=s.employment==='fulltime'?38:s.ownerHours;
-    s.energy=clamp(s.energy+2+plan.rest*.9-Math.max(0,used-reference*.73)*.65-(plan.overtime?6:0),0,100);
-    s.skills=clamp(s.skills+plan.learning*.55+(adminRemaining(s,plan)>=3?.5:0),0,100);
+    const effects=ownerPlanEffects(s,plan);
+    s.energy=effects.energy;
+    s.skills=effects.skills;
     if(s.shield>0)s.shield--;
     const risk=(s.energy<35?.10:.025)*DIFFICULTIES[s.difficulty].volatility*(s.shield>0?.45:1);
     if(rand(s)<risk){const cost=int(s,120,440);spend(s,'Nieplanowany koszt operacyjny',cost);s.energy=clamp(s.energy-5,0,100);log(s,'Nieplanowany wydatek',`Usterka lub poprawka kosztuje ${cost} zł.`,'warn');}
-    if(adminRemaining(s,plan)===0&&activeContracts(s).length>0){s.reputation=clamp(s.reputation-1,0,100);}
-    return used;
+    if(effects.admin.reputationRisk&&activeContracts(s).length>0){s.reputation=clamp(s.reputation-1,0,100);}
+    return effects.used;
   }
 };
 export function readiness(s){

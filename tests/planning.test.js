@@ -51,8 +51,8 @@ test('v1.0 saves remain readable and retain run ID, contracts and history; seria
  const s=game();contract(s,12,3);s.version='1.0.0';
  const old=JSON.stringify({format:'CEO_SIMULATOR',schema:1,version:'1.0.0',state:s});
  const restored=parseSave(old).state;assert.deepEqual(restored,s);
- const updated=parseSave(serialize(restored)).state;assert.equal(updated.version,'1.2.0');
- assert.deepEqual(updated,{...s,version:'1.2.0'});
+ const updated=parseSave(serialize(restored)).state;assert.equal(updated.version,'1.3.1');
+ assert.deepEqual(updated,{...s,version:'1.3.1'});
 });
 test('weekly history captures capacity, required hours and actual delivery shortage',()=>{
  const s=game();act(s,'event',{index:0});contract(s,20,1);

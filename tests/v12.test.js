@@ -57,7 +57,7 @@ test('notice blocks new cycles after four weeks, preserves started cycle and ear
 });
 test('termination charges exact penalty and refund for active, no refund of earlier completed cycle',()=>{
  const s=game(),c=sign(s),before=s.companyCash,rep=s.reputation;
- assert.ok(act(s,'break_contract',{id:c.id}).ok);assert.equal(s.companyCash,before-300-breakFee(c));assert.equal(c.remaining,0);assert.equal(c.status,'cancelled');assert.equal(s.reputation,Math.max(0,rep-8));assert.equal(act(s,'break_contract',{id:c.id}).ok,false);
+ assert.ok(act(s,'break_contract',{id:c.id}).ok);assert.equal(s.companyCash,before-300-breakFee(c));assert.equal(c.remaining,0);assert.equal(c.status,'cancelled');assert.equal(s.reputation,Math.max(0,rep-10));assert.equal(act(s,'break_contract',{id:c.id}).ok,false);
  const t=game(),r=sign(t,{kind:'ongoing'});CustomerAgent.deliver(t,{delivery:20},0);
  const b=t.companyCash;assert.equal(cancellationRefund(r),0);assert.ok(act(t,'break_contract',{id:r.id}).ok);assert.equal(t.companyCash,b-breakFee(r));assert.equal(t.invoices.length,1);
 });

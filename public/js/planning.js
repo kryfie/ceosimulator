@@ -1,6 +1,6 @@
 import {scheduleNext,mayStart} from './contracts.js';
 // Read-only scheduling forecast: same deadline priority, rounding and cycle rules as delivery.
-import {ownerCapacity,staffCapacity,staffEffectiveCapacity,efficiency,deliveryCapacity,marketLeadEstimate} from './agents.js';
+import {ownerCapacity,staffCapacity,staffEffectiveCapacity,efficiency,deliveryCapacity,marketLeadEstimate,repeatReady} from './agents.js';
 
 export const deadlineFor=(week,duration)=>week+duration-1;
 export function planCapacity(s,p=s.plan){
@@ -39,8 +39,9 @@ export function salesForecast(s,p=s.plan){
   const open=s.leads.filter(l=>l.status==='open'&&l.expires>s.week).length;
   const slots=Math.max(0,12-open);
   const limit=Math.min(5,slots);
-  const min=Math.min(limit,Math.floor(expected)),max=Math.min(limit,Math.ceil(expected)+(s.reputation>55?1:0));
-  return {min,max,expected:Math.min(limit,expected+(s.reputation>55?.24:0)),slots};
+  const repeats=Math.min(limit,repeatReady(s).length);
+  const min=Math.min(limit,repeats+Math.floor(expected)),max=Math.min(limit,repeats+Math.ceil(expected)+(s.reputation>55?1:0));
+  return {min,max,expected:Math.min(limit,repeats+expected+(s.reputation>55?.24:0)),slots,repeats};
 }
 // Shift free owner time first, then sales; never change other allocations.
 export function alleviate(s,p=s.plan){

@@ -1,4 +1,4 @@
-import {contractKind,recurring,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,serviceName} from './contracts.js';
+import {contractKind,recurring,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,serviceName,missedWeeks,currentDiscount} from './contracts.js';
 import {POLICIES,DEFAULT_POLICIES,adminUsed,adminRemaining,policyChoice,mentorMode,MENTOR_MODES} from './policies.js';
 import {projectSchedule} from './planning.js';
 import { VERSION,SAVE_SCHEMA,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,MODULES } from './data.js';
@@ -22,7 +22,7 @@ export function newGame(opts={}){
   const investment=difficulty==='custom'?n(opts.investment,i.setup,savings,Math.max(i.setup,Math.round(savings*.35))):Math.max(i.setup,Math.min(14000,Math.round(savings*.35)));
   let seed=n(opts.seed,1,4294967295,Math.floor(Math.random()*4294967294)+1);
   const s={schema:SAVE_SCHEMA,version:VERSION,id:uuid(),seed,rng:seed,seq:0,week:1,horizon:52,status:'playing',reason:null,industry,difficulty,goal:Object.hasOwn(GOALS,opts.goal)?opts.goal:'survival',name:String(opts.name||i.name).trim().slice(0,50)||i.name,companyCash:0,privateCash:savings,salary,living,employment:salary>0?'employed':'fulltime',noticeUntil:null,ownerHours:difficulty==='custom'?n(opts.ownerHours,8,30,d.ownerHours):d.ownerHours,energy:78,reputation:d.rep,skills:d.skills,demand:1,costMod:0,overheadMod:0,efficiency:0,shield:0,ownerPenalty:0,staffPenalty:0,channel:0,plan:null,adminUsed:0,subcontractUsed:0,policies:{...DEFAULT_POLICIES},pendingPolicies:{},mentorMode:'entrepreneur',monthOwnerHours:0,monthWeeks:0,employmentWeeks:0,monthDraws:0,negativeStreak:0,
-    leads:[],contracts:[],invoices:[],employees:[],pending:[],seenEvents:[],lastEvent:null,event:null,ledger:[],log:[],decisions:[],history:[],months:[],achievements:[],upgrades:[],stats:{signed:0,completed:0,hired:0,paid:0,defaults:0,delayedPayments:0,lateDeliveries:0,cancelled:0,expired:0,negotiations:0},createdAt:new Date().toISOString()};
+    leads:[],contracts:[],invoices:[],employees:[],pending:[],seenEvents:[],lastEvent:null,event:null,ledger:[],log:[],decisions:[],history:[],months:[],achievements:[],upgrades:[],stats:{signed:0,completed:0,hired:0,paid:0,defaults:0,delayedPayments:0,lateDeliveries:0,cancelled:0,expired:0,negotiations:0,repeatOffers:0},createdAt:new Date().toISOString()};
   entry(s,'Kapitał startowy',-investment,{account:'private',category:'transfer'});
   entry(s,'Kapitał wniesiony do firmy',investment,{category:'transfer'});
   spend(s,'Start działalności',i.setup,'setup');
@@ -60,9 +60,10 @@ export function act(s,type,payload={}){
       if(c.status!=='active'||c.remaining<=0||c.extensionUsed||![1,2,3].includes(weeks))return fail('Przedłużenie jest dostępne raz na aktywny cykl i dotyczy 1–3 tygodni.');
       c.extensionUsed=true;
       if(rand(s)<extensionChance(s,c,weeks)){
-        c.deadline=Math.max(s.week,c.deadline)+weeks;c.late=false;c.lateWeeks=0;c.cycleDiscount=Math.max(c.cycleDiscount||0,.05);
-        log(s,'Uzgodniono nowy termin',label+' · do końca T'+c.deadline+' · rabat 5% za ten cykl.','warn');
-        change(s,'contract','extension_agreed');return ok('Klient przyjął termin do końca T'+c.deadline+' z rabatem 5%.');
+        c.delayWeeks=missedWeeks(c);c.deadline=Math.max(s.week,c.deadline)+weeks;c.late=false;c.lateWeeks=0;c.cycleDiscount=Math.max(c.cycleDiscount||0,.05);
+        const discount=Math.round(currentDiscount(c)*100);
+        log(s,'Uzgodniono nowy termin',label+' · do końca T'+c.deadline+' · rabat '+discount+'% za ten cykl. Dotychczasowe opóźnienia nie są kasowane.','warn');
+        change(s,'contract','extension_agreed');return ok('Klient przyjął termin do końca T'+c.deadline+' z rabatem '+discount+'%.');
       }
       log(s,'Przedłużenie odrzucone',label+' · pierwotny termin bez zmian.','warn');change(s,'contract','extension_refused');return ok('Klient odmówił. Obowiązuje dotychczasowy termin.');
     }
@@ -92,7 +93,7 @@ export function act(s,type,payload={}){
     if(refund)entry(s,'Zwrot zaliczki · '+label,-refund,{category:'refund'});
     spend(s,(mutual?'Rekompensata · ':'Kara umowna · ')+label,fee,'contract_exit');
     c.status='cancelled';c.remaining=0;c.endReason=mutual?'agreement':'breach';
-    s.stats.cancelled++;s.reputation=clamp(s.reputation-(mutual?1:8),0,100);
+    s.stats.cancelled++;s.reputation=clamp(s.reputation-(mutual?1:10),0,100);
     log(s,mutual?'Rozwiązano za porozumieniem':'Zerwano kontrakt',label+' · zwrot '+refund+' zł, opłata '+fee+' zł. Wcześniejsze faktury pozostają.','warn');
     change(s,'contract',mutual?'agreement':'breach');return ok('Kontrakt zakończony. Rozliczono zwrot i opłatę.');
   }

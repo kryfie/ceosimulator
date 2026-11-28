@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1 — czytelniejsze planowanie tygodnia
+- Prognoza kompetencji, administracji i energii pod polami godzin; aktualizacja na żywo, uwzględnienie limitów, nadgodzin i wykorzystanych godzin administracji.
+- Wspólne funkcje obliczeniowe w silniku i interfejsie; brak zmian balansu, zapisów, telemetrii i workflow.
+
+## 1.3.0 — reputacja i lojalność klientów
+- Rosnący rabat po niedotrzymaniu terminu (5/10/15/20%), ryzyko zerwania zależne od klienta, gwarantowane zerwanie po piątym niedotrzymanym tygodniu.
+- Większe znaczenie reputacji w pozyskiwaniu, cenach i zaliczkach. Terminowa realizacja odbudowuje ją wolniej.
+- Uzgodnienie nowego terminu nie usuwa wcześniejszych kar; kolejny cykl rozpoczyna się z nowym licznikiem.
+- Zadowoleni klienci mogą wrócić po 2–5 tygodniach z ofertą na tę samą usługę, niezależnie od godzin sprzedaży.
+- Informacja o ryzyku i rabacie w istniejących ekranach, oznaczenie powracających ofert, zgodność ze starymi zapisami.
+- Bez zmian workflow, konfiguracji serwera i układu pulpitu.
+
 ## 1.2.0 — kontrakty, koszty, uczenie się na błędach
 - Plan czasu jest zachowywany po przejściu do nowej tury, z proporcjonalnym ograniczeniem po spadku dostępności.
 - Jawne typy umów: jednorazowe, tygodniowe, abonamenty 4-tygodniowe i bezterminowe. Rozdzielenie opisu usługi od rodzaju umowy i klienta.

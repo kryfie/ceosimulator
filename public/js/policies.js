@@ -21,6 +21,14 @@ export const policyChoice=(s,key)=>Object.hasOwn(POLICIES[key].options,s.policie
 export const policy=(s,key)=>POLICIES[key].options[policyChoice(s,key)];
 export const adminUsed=s=>Math.max(0,s.adminUsed||0);
 export const adminRemaining=(s,p=s.plan)=>Math.max(0,p.admin-adminUsed(s));
+// Shared by the actual turn and the interactive plan preview. Contacts already made use up hours.
+export function adminEffects(s,p=s.plan){
+  const available=adminRemaining(s,p),staff=s.employees.length;
+  return {available,paymentBonus:available>=2?.06:0,skillBonus:available>=3?.5:0,
+    teamPenalty:staff>0&&available<Math.min(3,staff),moraleDelta:staff?(available>=2?1:-2):0,
+    manualContacts:Math.max(0,Math.min(available,8-adminUsed(s))),
+    reputationRisk:available===0};
+}
 export function costBreakdown(s){
   const raw=INDUSTRIES[s.industry].overhead+s.overheadMod,operating=Math.max(100,Math.round(raw*policy(s,'workspace').factor));
   const labels={digital:['Administracja i księgowość','Hosting i licencje','Łączność i utrzymanie'],craft:['Administracja i księgowość','Pracownia i energia','Utrzymanie narzędzi'],cleaning:['Administracja i księgowość','Transport i eksploatacja','Utrzymanie sprzętu']}[s.industry];

@@ -23,7 +23,15 @@ export const subcontractCost=(c,hours)=>Math.max(1,Math.ceil(hours*c.price/Math.
 export const breakFee=c=>Math.round(c.price*.15);
 export const agreementFee=c=>Math.round(c.price*.05);
 export const cancellationRefund=c=>c.status==='active'?Math.max(0,c.advancePaid||0):0;
-export const currentDiscount=c=>Math.max(c.cycleDiscount||0,c.lateWeeks>0?.05:0);
+// Counts missed deadlines in the current cycle, even after an agreed extension.
+export const missedWeeks=c=>Math.max(0,c.delayWeeks||0,c.lateWeeks||0);
+export const currentDiscount=c=>Math.max(c.cycleDiscount||0,Math.min(4,missedWeeks(c))*0.05);
+// Risk is conditional on missing another deadline, not simply on the passage of time.
+export function cancellationRisk(c,missed=missedWeeks(c)+1){
+  if(missed>=5)return 1;
+  const factor=({private:.8,referral:.7,local:1,corp:1.2})[c.segment]||1;
+  return Math.min(.95,([0,.05,.15,.30,.50][Math.max(0,missed)]||0)*factor);
+}
 export const maxDuration=c=>contractKind(c)==='weekly'?1:['monthly','ongoing'].includes(contractKind(c))?4:12;
-export const extensionChance=(s,c,weeks)=>Math.max(.15,Math.min(.9,.65+s.reputation/250+s.skills/500-weeks*.1-(c.lateWeeks||0)*.06));
-export const agreementChance=(s,c)=>Math.max(.15,Math.min(.9,.55+s.reputation/250-(c.lateWeeks||0)*.05));
+export const extensionChance=(s,c,weeks)=>Math.max(.15,Math.min(.9,.65+s.reputation/250+s.skills/500-weeks*.1-missedWeeks(c)*.06));
+export const agreementChance=(s,c)=>Math.max(.15,Math.min(.9,.55+s.reputation/250-missedWeeks(c)*.05));

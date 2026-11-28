@@ -60,3 +60,10 @@ dialog{max-width:min(760px,calc(100vw - 20px));border-radius:4px;background:#292
 .policy-option.selected{border-color:#a79562;background:#343829}
 .month-review{padding:10px 12px;border:1px solid #77735b;background:#30342a;display:grid;gap:8px}
 @media(max-width:700px){.cost-grid{grid-template-columns:1fr}.action-list>div,.policy-option{align-items:flex-start}.action-list .btn{max-width:116px;white-space:normal}}
+
+/* Inline forecasts use the existing compact planning layout. */
+.plan-effect{margin-top:-5px;padding-left:15px;font-size:11px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere;min-width:0}
+
+.plan-forecast-note{border-top:1px solid var(--line);padding-top:8px;margin:0}
+
+.plan-effect.positive{color:var(--green)}.plan-effect.negative{color:var(--red)}

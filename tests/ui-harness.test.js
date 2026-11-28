@@ -5,7 +5,7 @@ test('UI handlers render setup, create a game, resolve event, accept a contract,
  const store=new Map(), listeners={},windowEvents={};
  globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
  const fake=()=>({innerHTML:'',textContent:'',className:'',checked:false,hidden:false,open:false,addEventListener(){},scrollIntoView(){},click(){},showModal(){this.open=true;},close(){this.open=false;}});
- const elements=Object.fromEntries(['#app','#header-state','#dialog','#toast','#import-file','#custom-fields','#difficulty-desc','#goal-desc','#capacity','#plan-remaining','#plan-preview','#accept-contract','#send-proposal','#reset-proposal','#negotiation-status','#draft-risk'].map(id=>[id,fake()]));
+ const elements=Object.fromEntries(['#app','#header-state','#dialog','#toast','#import-file','#custom-fields','#difficulty-desc','#goal-desc','#capacity','#plan-remaining','#plan-preview','#plan-effect-learning','#plan-effect-admin','#plan-effect-rest','#accept-contract','#send-proposal','#reset-proposal','#negotiation-status','#draft-risk'].map(id=>[id,fake()]));
  let setup=null,plan=null,negotiation=null;
  const attr=(s,name)=>s.match(new RegExp(name+'="([^"]*)"'))?.[1];
  const parsePlans=html=>{
@@ -39,6 +39,24 @@ test('UI handlers render setup, create a game, resolve event, accept a contract,
   await click('event',{index:'0'});assert.match(html,/Rozstrzygnięte/);
   assert.ok(html.indexOf('Plan tygodnia i moce przerobowe')<html.indexOf('Decyzja tygodnia'));
   assert.match(elements['#plan-preview'].innerHTML,/Harmonogram realizacji/);
+  assert.match(html,/aria-describedby="plan-effect-learning"/);
+  const refresh=()=>listeners.input({target:{closest:q=>q==='#plan'?plan:null}});
+  for(const k of ['sales','delivery','learning','admin','rest'])plan.values[k]='0';
+  plan.values.learning='2';plan.values.admin='2';plan.values.rest='3';refresh();
+  assert.match(elements['#plan-effect-learning'].textContent,/\+1,1 pkt z nauki/);
+  assert.match(elements['#plan-effect-admin'].textContent,/Wpłaty \+6 p.p./);
+  const recovered=elements['#plan-effect-rest'].textContent;
+  plan.values.rest='0';plan.values.admin='0';plan.values.learning='0';refresh();
+  assert.match(elements['#plan-effect-learning'].textContent,/Brak przyrostu z nauki/);
+  assert.match(elements['#plan-effect-admin'].textContent,/−1 reputacji/);
+  assert.notEqual(elements['#plan-effect-rest'].textContent,recovered);
+  plan.values.learning='100';refresh();
+  assert.equal(elements['#plan-effect-learning'].textContent,'—');
+  assert.equal(elements['#plan-effect-rest'].textContent,'—');
+  plan.values.learning='0';refresh();
+  assert.match(elements['#plan-effect-rest'].textContent,/Energia/);
+  await click('preset',{preset:'balanced'});
+
   let saved=JSON.parse([...store.entries()].find(([k])=>k==='ceo-simulator-save-v1')[1]).state;
   await click('lead',{id:saved.leads[0].id});assert.equal(elements['#dialog'].open,true);assert.match(elements['#dialog'].innerHTML,/Podpisz kontrakt/);
   const originalDuration=Number(negotiation.values.duration);
