@@ -1,19 +1,19 @@
 import {scheduleNext,mayStart} from './contracts.js';
 // Read-only scheduling forecast: same deadline priority, rounding and cycle rules as delivery.
-import {ownerCapacity,staffCapacity,staffEffectiveCapacity,efficiency,deliveryCapacity,marketLeadEstimate,repeatReady} from './agents.js';
+import {ownerCapacity,staffCapacity,staffEffectiveCapacity,efficiency,deliveryCapacity,marketLeadEstimate,repeatReady,teamEfficiency,newClientLimit,referralChance} from './agents.js';
 
 export const deadlineFor=(week,duration)=>week+duration-1;
 export function planCapacity(s,p=s.plan){
   const staff=staffEffectiveCapacity(s,p);
-  return {owner:ownerCapacity(s)+(p.overtime?10:0),staff,staffRaw:staffCapacity(s),multiplier:efficiency(s),delivery:deliveryCapacity(s,p,staff)};
+  return {owner:ownerCapacity(s)+(p.overtime?10:0),staff,staffRaw:staffCapacity(s),multiplier:efficiency(s),teamMultiplier:teamEfficiency(s),delivery:deliveryCapacity(s,p,staff)};
 }
-export function projectSchedule(s,p=s.plan,candidate=null,weeks=4){
-  const firstCapacity=planCapacity(s,p).delivery,futureCapacity=planCapacity({...s,adminUsed:0},p).delivery;
+export function projectSchedule(s,p=s.plan,candidate=null,weeks=4,firstCapacityOverride=null){
+  const firstCapacity=firstCapacityOverride??planCapacity(s,p).delivery;
   const jobs=s.contracts.filter(c=>c.status==='active'||c.status==='scheduled').map(c=>({...c}));
   if(candidate)jobs.push({...candidate,id:candidate.id||'new',status:'active',remaining:candidate.hours,deadline:deadlineFor(s.week,candidate.duration),cycle:1,cycleStart:s.week,cycles:candidate.cycles||1});
   const rows=[], completions=[];
   for(let week=s.week;week<s.week+weeks;week++){
-    const capacity=week===s.week?firstCapacity:futureCapacity;
+    const capacity=week===s.week?firstCapacity:planCapacity({...s,week,adminUsed:0},p).delivery;
     for(const c of jobs)if(c.status==='scheduled'&&c.nextCycle<=week){
       if(mayStart(c,week)){c.status='active';c.remaining=c.hours;c.deadline=deadlineFor(week,c.duration);c.cycleStart=week;}else{c.status='complete';c.remaining=0;}
     }
@@ -40,8 +40,9 @@ export function salesForecast(s,p=s.plan){
   const slots=Math.max(0,12-open);
   const limit=Math.min(5,slots);
   const repeats=Math.min(limit,repeatReady(s).length);
-  const min=Math.min(limit,repeats+Math.floor(expected)),max=Math.min(limit,repeats+Math.ceil(expected)+(s.reputation>55?1:0));
-  return {min,max,expected:Math.min(limit,repeats+expected+(s.reputation>55?.24:0)),slots,repeats};
+  const commercialLimit=newClientLimit(s);
+  const min=Math.min(limit,repeats+Math.min(commercialLimit,Math.floor(expected))),max=Math.min(limit,repeats+Math.min(commercialLimit,Math.ceil(expected)+(referralChance(s)>0?1:0)));
+  return {min,max,expected:Math.min(limit,repeats+Math.min(commercialLimit,expected+referralChance(s))),slots,repeats,commercialLimit};
 }
 // Shift free owner time first, then sales; never change other allocations.
 export function alleviate(s,p=s.plan){

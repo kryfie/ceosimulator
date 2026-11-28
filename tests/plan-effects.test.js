@@ -35,14 +35,14 @@ test('cap at 100; zeroing learning retains acquired skills',()=>{
 });
 test('administration thresholds, consumed hours and team penalties match real turn',()=>{
  const s=make();s.employees=Array.from({length:3},(_,i)=>({id:'E'+i,pay:560,hours:16,morale:75}));
- let p={...zero,admin:3};
- assert.deepEqual(adminEffects(s,p),{available:3,paymentBonus:.06,skillBonus:.5,teamPenalty:false,moraleDelta:1,manualContacts:3,reputationRisk:false});
- s.adminUsed=1;assert.equal(adminEffects(s,p).skillBonus,0);
+ let p={...zero,admin:4};
+ assert.deepEqual(adminEffects(s,p),{available:4,required:4,teamLoss:0,paymentBonus:.06,skillBonus:.5,teamPenalty:false,moraleDelta:1,manualContacts:4,reputationRisk:false});
+ s.adminUsed=2;assert.equal(adminEffects(s,p).skillBonus,0);
  assert.equal(adminEffects(s,p).paymentBonus,.06);
  assert.equal(adminEffects(s,p).teamPenalty,true);
  assert.equal(staffEffectiveCapacity(s,p),Math.round(staffCapacity(s)*.7));
- const staff=staffEffectiveCapacity(s,p);assert.equal(HRAgent.turn(s,p),staff);assert.equal(s.employees[0].morale,76);
- s.adminUsed=3;assert.equal(adminEffects(s,p).paymentBonus,0);
+ const staff=staffEffectiveCapacity(s,p);assert.equal(HRAgent.turn(s,p),staff);assert.equal(s.employees[0].morale,73);
+ s.adminUsed=4;assert.equal(adminEffects(s,p).paymentBonus,0);
  assert.equal(adminEffects(s,p).moraleDelta,-2);assert.equal(adminEffects(s,p).reputationRisk,true);
  assert.equal(adminEffects(s,p).manualContacts,0);
 });

@@ -67,8 +67,8 @@ test('fixed obligations and living settled 12 times per 52 weeks',()=>{
  assert.equal(s.months.length,1);assert.equal(s.months[0].salary,s.salary);assert.ok(s.ledger.some(x=>x.category==='living'));
 });
 test('hire costs in every weekly turn, even with no contracts',()=>{
- const s=newGame({seed:10,difficulty:'easy'});s.week=4;const before=s.companyCash;assert.ok(act(s,'hire',{type:'part'}).ok);assert.equal(s.companyCash,before-350);
- turn(s,zero);assert.ok(s.ledger.some(e=>e.label==='Wynagrodzenia zespołu'&&e.delta===-560));
+ const s=newGame({seed:10,difficulty:'easy'});s.week=4;const before=s.companyCash;assert.ok(act(s,'hire',{type:'part'}).ok);assert.equal(s.companyCash,before-550);
+ turn(s,zero);assert.ok(s.ledger.some(e=>e.label==='Wynagrodzenia zespołu'&&e.delta===-560));assert.ok(s.ledger.some(e=>e.category==='team_support'&&e.delta===-345));
 });
 test('resigning has four-week notice, then removes salary and grants full time',()=>{
  const s=newGame({difficulty:'easy',seed:132});assert.ok(act(s,'resign').ok);assert.equal(s.noticeUntil,5);

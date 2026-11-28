@@ -23,9 +23,10 @@ export const adminUsed=s=>Math.max(0,s.adminUsed||0);
 export const adminRemaining=(s,p=s.plan)=>Math.max(0,p.admin-adminUsed(s));
 // Shared by the actual turn and the interactive plan preview. Contacts already made use up hours.
 export function adminEffects(s,p=s.plan){
-  const available=adminRemaining(s,p),staff=s.employees.length;
-  return {available,paymentBonus:available>=2?.06:0,skillBonus:available>=3?.5:0,
-    teamPenalty:staff>0&&available<Math.min(3,staff),moraleDelta:staff?(available>=2?1:-2):0,
+  const available=adminRemaining(s,p),staff=s.employees.length,required=staff?staff+1:0;
+  const missing=Math.max(0,required-available),teamLoss=Math.min(.45,missing*.15);
+  return {available,required,teamLoss,paymentBonus:available>=2?.06:0,skillBonus:available>=3?.5:0,
+    teamPenalty:teamLoss>0,moraleDelta:staff?(missing===0?1:-2):0,
     manualContacts:Math.max(0,Math.min(available,8-adminUsed(s))),
     reputationRisk:available===0};
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 — ekonomia skali, konkurencja i ryzyko
+- Osobna wydajność właściciela i zespołu, malejące korzyści nauki, pełny koszt zespołu, wdrożenie i narastające wymagania koordynacji.
+- Konkurencja cenowa, zależne od zakresu koszty, mocniejszy wpływ reputacji na pozyskiwanie i duże kontrakty.
+- Zakłócenia realizacji z jawnym ryzykiem, rezerwą i rzeczywistym wynikiem w historii; wypowiedzenie bezterminowych umów przez klienta.
+- Ostrzeżenie przed prywatną utratą płynności z opcjonalną wypłatą. Dodatkowe dane o rentowności zespołu.
+- Zgodność ze starszymi zapisami, niezmieniona telemetria; testy kampanii i porównywanie strategii.
+
 ## 1.3.1 — czytelniejsze planowanie tygodnia
 - Prognoza kompetencji, administracji i energii pod polami godzin; aktualizacja na żywo, uwzględnienie limitów, nadgodzin i wykorzystanych godzin administracji.
 - Wspólne funkcje obliczeniowe w silniku i interfejsie; brak zmian balansu, zapisów, telemetrii i workflow.

@@ -67,3 +67,5 @@ dialog{max-width:min(760px,calc(100vw - 20px));border-radius:4px;background:#292
 .plan-forecast-note{border-top:1px solid var(--line);padding-top:8px;margin:0}
 
 .plan-effect.positive{color:var(--green)}.plan-effect.negative{color:var(--red)}
+
+.risk-strip{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:8px 10px;border:1px solid var(--line);background:var(--panel2);font-size:12px}.risk-strip>div{display:flex;flex-direction:column;gap:2px;min-width:0}.risk-strip.risk{border-color:var(--amber);color:var(--amber)}@media(max-width:460px){.risk-strip{grid-template-columns:1fr}}

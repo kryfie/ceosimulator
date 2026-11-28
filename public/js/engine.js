@@ -2,13 +2,13 @@ import {contractKind,recurring,subcontractCost,subcontractAvailable,breakFee,agr
 import {POLICIES,DEFAULT_POLICIES,adminUsed,adminRemaining,policyChoice,mentorMode,MENTOR_MODES} from './policies.js';
 import {projectSchedule} from './planning.js';
 import { VERSION,SAVE_SCHEMA,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,MODULES } from './data.js';
-import {clamp,money,rand,newLead,log,entry,spend,activeContracts,openInvoices,receivables,backlog,owed,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,monthOf,MarketAgent,CustomerAgent,HRAgent,RiskAgent,CFOAgent,MentorAgent,readiness} from './agents.js';
+import {clamp,money,rand,newLead,log,entry,spend,activeContracts,openInvoices,receivables,backlog,owed,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,monthOf,MarketAgent,CustomerAgent,HRAgent,RiskAgent,CFOAgent,MentorAgent,readiness,rollDisruption} from './agents.js';
 export {ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,receivables,backlog,owed,activeContracts,openInvoices,monthOf,CFOAgent,MentorAgent,readiness};
 const n=(v,min,max,fallback)=>Number.isFinite(Number(v))?clamp(Math.round(Number(v)),min,max):fallback;
 const uuid=()=>globalThis.crypto?.randomUUID?.()||'local-'+Math.random().toString(36).slice(2)+'-'+Date.now().toString(36);
 export function defaultPlan(s,overtime=false){
   const capacity=ownerCapacity(s)+(overtime?10:0);
-  const admin=Math.min(Math.max(2,s.employees.length+1),Math.floor(capacity*.2));
+  const admin=Math.min(Math.max(2,s.employees.length+1),Math.floor(capacity*.3));
   const sales=Math.floor(capacity*.28), learning=Math.max(1,Math.floor(capacity*.07)),rest=Math.max(1,Math.floor(capacity*.15));
   return {sales,delivery:Math.max(0,capacity-sales-admin-learning-rest),learning,admin,rest,overtime};
 }
@@ -170,9 +170,9 @@ export function act(s,type,payload={}){
 export function upgradeCatalog(s){
   const i=INDUSTRIES[s.industry];
   return [
-    {id:'equipment',name:i.equipment,cost:i.upgrade,overhead:0,efficiency:.12,skill:3,desc:'12 p.p. produktywności realizacji.'},
-    {id:'automation',name:'Automatyzacja i AI',cost:1400,overhead:80,efficiency:.10,skill:5,desc:'10 p.p. produktywności, +80 zł kosztów miesięcznie.'},
-    {id:'process',name:'Standardy i dokumentacja',cost:650,overhead:0,efficiency:.07,skill:6,desc:'7 p.p. produktywności i rozwój kompetencji.'},
+    {id:'equipment',name:i.equipment,cost:i.upgrade,overhead:0,efficiency:.12,skill:3,desc:'Usprawnienie realizacji; do 120% wydajności właściciela i 110% zespołu łącznie.'},
+    {id:'automation',name:'Automatyzacja i AI',cost:1400,overhead:80,efficiency:.10,skill:5,desc:'Usprawnienie procesów; limity wydajności nadal obowiązują. +80 zł kosztów miesięcznie.'},
+    {id:'process',name:'Standardy i dokumentacja',cost:650,overhead:0,efficiency:.07,skill:6,desc:'Usprawnienie realizacji i rozwój kompetencji; limity produktywności nadal obowiązują.'},
     {id:'backup',name:'System kopii i ciągłości działania',cost:850,overhead:40,efficiency:.025,shield:12,desc:'Ochrona od części zdarzeń losowych przez 12 tygodni; +40 zł/mies.'},
     {id:'specialize',name:'Specjalizacja i certyfikacja',cost:1800,overhead:0,efficiency:.05,skill:12,rep:7,desc:'Większa wiedza, reputacja i wydajność.'}
   ];
@@ -220,15 +220,17 @@ export function endTurn(s,p=s.plan){
   const valid=updatePlan(s,p);if(!valid.ok)return valid;
   const previous=s.week;
   const projected=projectSchedule(s,s.plan,null,1).rows[0];
+  const lost=rollDisruption(s,s.plan,projected.capacity);
+  const actual=projectSchedule(s,s.plan,null,1,projected.capacity-lost).rows[0];
   const staff=HRAgent.turn(s,s.plan);
-  const done=CustomerAgent.deliver(s,s.plan,staff);
+  const done=CustomerAgent.deliver(s,s.plan,staff,lost);
   CustomerAgent.collect(s,s.plan);CustomerAgent.expire(s);
   const leads=MarketAgent.turn(s,s.plan);
   const worked=RiskAgent.turn(s,s.plan);
   s.monthOwnerHours+=worked;s.monthWeeks++;if(s.employment!=='fulltime')s.employmentWeeks++;
   let month=null;
   if(monthOf(s.week+1)!==monthOf(s.week))month=CFOAgent.closeMonth(s);
-  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,deliveryCapacity:projected.capacity,dueHours:projected.dueHours,shortfall:projected.shortfall,adminUsed:adminUsed(s),plan:{...s.plan}});
+  s.history.push({week:s.week,cash:s.companyCash,private:s.privateCash,reputation:s.reputation,energy:s.energy,hours:worked,backlog:backlog(s),receivables:receivables(s),leads,delivered:done,plannedCapacity:projected.capacity,disruptionHours:lost,deliveryCapacity:actual.capacity,dueHours:actual.dueHours,shortfall:actual.shortfall,adminUsed:adminUsed(s),plan:{...s.plan}});
   change(s,'turn','end',{hours:worked});
   s.negativeStreak=s.companyCash<0||s.privateCash<0?s.negativeStreak+1:0;
   if(s.employment==='notice'&&s.week+1>=s.noticeUntil){s.employment='fulltime';s.noticeUntil=null;log(s,'Pełny etat we własnej firmie','Od kolejnego tygodnia masz więcej godzin biznesowych, ale brak pensji etatowej.','warn');}
@@ -285,6 +287,7 @@ export function monthlyReview(s,m=s.months.at(-1)){
  let question='Która decyzja najbardziej wpłynęła na wynik i jak sprawdzisz to w następnym miesiącu?';
  if(delayed){insight='Tygodnie z zarejestrowanym niedoborem mocy: '+delayed+'. Zrealizowano '+done+' h'+(capacity!=null?' z '+capacity+' h dostępnej mocy.':'. Brak pełnych danych historycznych o mocach.');question='Czy problemem była sprzedaż, liczba godzin realizacji, terminy, czy wielkość podpisanych umów?';}
  else if(m.private<s.living){insight='Prywatna rezerwa na koniec miesiąca wyniosła '+Math.round(m.private).toLocaleString('pl-PL')+' zł. Saldo firmy i budżet prywatny to oddzielne środki.';question='Czy firma może finansować życie właściciela bez utraty własnej płynności?';}
+ else if(capacity>0&&done/capacity<.6&&s.ledger.some(e=>e.month===m.month&&e.category==='team_support')){insight='Firma wykorzystała '+Math.round(done/capacity*100)+'% dostępnych mocy. Koszty zespołu są naliczane również za nieprzepracowane godziny.';question='Czy dodatkowy pracownik jest już uzasadniony portfelem rentownych zleceń?';}
  else if(m.net<0){insight='Koszty i obciążenia przekroczyły przychód o '+Math.abs(m.net).toLocaleString('pl-PL')+' zł.';question='Co miało największy wpływ na wynik: marże, koszty stałe czy niewykorzystane zasoby?';}
  else if(last&&m.cash<last.cash&&m.net>0){insight='Firma miała dodatni wynik, a jej gotówka spadła od poprzedniego miesiąca.';question='Jak zmieniły się należności, zaliczki i wypłaty właściciela?';}
  return {month:m.month,signed,delayed,sales,done,capacity,insight,question,net:m.net,cash:m.cash};

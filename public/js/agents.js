@@ -30,27 +30,62 @@ export const receivables=s=>openInvoices(s).reduce((a,i)=>a+i.amount,0);
 export const backlog=s=>activeContracts(s).reduce((a,c)=>a+c.remaining,0);
 export const owed=s=>openInvoices(s).filter(i=>i.firstDue<s.week).reduce((a,i)=>a+i.amount,0);
 export const monthlyOverhead=s=>costBreakdown(s).total;
-export const weeklyPayroll=s=>s.employees.reduce((a,e)=>a+e.pay,0);
+// Modelled compensation and employment support are charged every week, even without work.
+export const STAFF_ROLES={
+  full:{name:'Pełny etat',hours:32,pay:1050,setup:950,support:650},
+  part:{name:'Część etatu',hours:16,pay:560,setup:550,support:345}
+};
+export const employeeSupport=e=>Math.round(Math.max(0,e.hours)*650/32*(e.hours<=16?345/325:1));
+export const employeeCost=e=>e.pay+employeeSupport(e);
+export const weeklyPayroll=s=>s.employees.reduce((a,e)=>a+employeeCost(e),0);
+export const weeklyWages=s=>s.employees.reduce((a,e)=>a+e.pay,0);
+export const weeklyTeamSupport=s=>s.employees.reduce((a,e)=>a+employeeSupport(e),0);
+export const onboardingFactor=(s,e)=>e.hiredWeek==null?1:s.week-e.hiredWeek===0?.65:s.week-e.hiredWeek===1?.85:1;
 export const energyCapacityFactor=energy=>energy<25?.7:energy<45?.85:1;
 export const ownerCapacity=s=>Math.max(8,Math.round((s.employment==='fulltime'?40:s.ownerHours)*energyCapacityFactor(s.energy)-s.ownerPenalty));
-export const staffCapacity=s=>Math.max(0,Math.round(s.employees.reduce((a,e)=>a+e.hours*(.65+e.morale/200),0)-s.staffPenalty));
-export const efficiency=s=>clamp(1+s.efficiency+s.skills*.003+policy(s,'workspace').efficiency,.75,1.8);
-export const staffEffectiveCapacity=(s,p)=>adminEffects(s,p).teamPenalty?Math.round(staffCapacity(s)*.7):staffCapacity(s);
-export const deliveryCapacity=(s,p,staff=staffEffectiveCapacity(s,p))=>Math.round((p.delivery+staff)*efficiency(s));
+export const staffCapacity=s=>Math.max(0,Math.round(s.employees.reduce((a,e)=>a+e.hours*(.70+e.morale*.003)*onboardingFactor(s,e),0)-s.staffPenalty));
+export const skillEfficiency=s=>.16*(1-(1-clamp(s.skills,0,100)/100)**2);
+export const efficiency=s=>clamp(1+Math.min(.20,s.efficiency)+skillEfficiency(s)+policy(s,'workspace').efficiency,.75,1.20);
+export const teamEfficiency=s=>clamp(1+Math.min(.10,s.efficiency*.4)+policy(s,'workspace').efficiency,.80,1.10);
+export const staffEffectiveCapacity=(s,p)=>Math.round(staffCapacity(s)*(1-adminEffects(s,p).teamLoss));
+export const deliveryCapacity=(s,p,staff=staffEffectiveCapacity(s,p))=>Math.round(p.delivery*efficiency(s)+staff*teamEfficiency(s));
+// A limited, transparent risk after committing the plan. Capacity shown in the UI is nominal.
+export function disruptionForecast(s,p,capacity=deliveryCapacity(s,p)){
+  if(capacity<=0)return {chance:0,min:0,max:0};
+  const hasWork=activeContracts(s).some(c=>c.status==='active'&&c.remaining>0||c.status==='scheduled'&&c.nextCycle<=s.week&&mayStart(c,s.week));
+  const fatigue=s.energy<45?.08:0;
+  const chance=hasWork?clamp((.07+.035*s.employees.length+fatigue+(adminEffects(s,p).teamPenalty?.07:0)+(p.overtime?.035:0))*DIFFICULTIES[s.difficulty].volatility*(s.shield>0?.45:1),0,.42):0;
+  const min=Math.min(capacity,Math.max(1,Math.ceil(capacity*.10)));
+  return {chance,min,max:Math.min(capacity,Math.max(min,Math.ceil(capacity*.25)))};
+}
+export function rollDisruption(s,p,capacity){
+  const risk=disruptionForecast(s,p,capacity);
+  if(!risk.chance||rand(s)>=risk.chance)return 0;
+  const lost=int(s,risk.min,risk.max);
+  const causes=s.employees.length?['Nieplanowana poprawka','Awaria sprzętu','Nieobecność pracownika']:['Nieplanowana poprawka','Awaria sprzętu','Pilna sprawa organizacyjna'];
+  const cause=pick(s,causes);
+  log(s,'Zakłócenie realizacji',cause+': −'+lost+' efektywnych godzin w tej turze. Rezerwa czasowa ogranicza skutki dla terminów.','warn');
+  return lost;
+}
+// Skill helps prospecting, but reputation strongly changes access and the volume of attractive leads.
+export const newClientLimit=s=>s.reputation>=85?5:s.reputation>=60?4:s.reputation>=35?3:2;
+export const referralChance=s=>s.reputation>=70?.18:0;
 export function marketLeadEstimate(s,p){
   const i=INDUSTRIES[s.industry],channelFactor=([1,1.08,.92][s.channel]||1)*(s.channel===0&&s.reputation>45?1.15:1);
-  return p.sales/3.5*i.demand*s.demand*channelFactor*(.88+s.skills/140)*(.55+s.reputation*.009)*policy(s,'marketing').factor;
+  return p.sales/4.5*i.demand*s.demand*channelFactor*(.9+.35*(1-(1-s.skills/100)**2))*(.60+.80*(s.reputation/100)**2)*policy(s,'marketing').factor;
 }
 // A returning customer has their own stable identity and one outstanding follow-up per completed contract.
 export const repeatReady=s=>s.contracts.filter(c=>c.status==='complete'&&c.repeatDue!=null&&c.repeatDue<=s.week&&c.repeatExpiry>=s.week&&!c.repeatStatus).sort((a,b)=>a.repeatDue-b.repeatDue);
 export function newLead(s,forceSegment=null,source=null){
   if(s.leads.filter(l=>l.status==='open').length>=12)return null;
   const i=INDUSTRIES[s.industry];
-  const r=rand(s), seg=forceSegment|| (r<.19&&s.week>=4?'corp':r<.43?'local':r<.58&&s.reputation>30?'referral':'private');
+  const r=rand(s),seg=forceSegment||(r<.17&&s.week>=4&&s.reputation>=60?'corp':r<.43&&s.reputation>=25?'local':r<.62&&s.reputation>=45?'referral':'private');
   const d=SEGMENTS[seg];
   const hours=Math.max(6,Math.round(i.minHours*between(s,...d.hours)/2)*2);
-  const price=Math.max(300,Math.round(hours*i.rate*between(s,...d.price)*(.82+s.reputation*.0045)/50)*50);
-  const cost=Math.max(30,money(price*clamp(i.costRatio+s.costMod+policy(s,'materials').cost+between(s,-.025,.035),.045,.55)));
+  // Price reflects competitive client budgets, but materials/transport depend on work, not the agreed price.
+  const competition=between(s,.78,1.03)*(s.demand<.9?.94:1);
+  const price=Math.max(250,Math.round(hours*i.rate*between(s,...d.price)*(.88+s.reputation*.0024)*competition/50)*50);
+  const cost=Math.max(30,money(hours*i.rate*clamp(i.costRatio+s.costMod+policy(s,'materials').cost+between(s,-.025,.035),.045,.55)));
   const pay=int(s,...d.pay);
   const advance=clamp(Math.round(between(s,...d.advance)*(.65+s.reputation*.007)*20)*5/100,0,.8);
   let duration=clamp(Math.ceil(hours/Math.max(10,ownerCapacity(s)*.75+staffCapacity(s)*.7))+int(s,0,1),1,8);
@@ -74,8 +109,8 @@ export const MarketAgent={
     s.demand=clamp(s.demand*.84+target*.16,.38,1.85);
     const expected=marketLeadEstimate(s,plan);
     let count=Math.floor(expected)+(rand(s)<expected%1?1:0);
-    if(s.reputation>55&&rand(s)<.24) count++;
-    count=clamp(count,0,5);
+    if(referralChance(s)>0&&rand(s)<referralChance(s))count++;
+    count=clamp(count,0,newClientLimit(s));
     for(const c of s.contracts)if(c.repeatDue!=null&&!c.repeatStatus&&c.repeatExpiry<s.week)c.repeatStatus='expired';
     let returning=0,created=0;
     for(const c of repeatReady(s)){
@@ -97,7 +132,7 @@ export const CustomerAgent={
     const price=money(Number(terms.price)), advance=clamp(Number(terms.advance)/100,0,.8),pay=Math.round(Number(terms.pay)),duration=Math.round(Number(terms.duration));
     if(![price,advance,pay,duration].every(Number.isFinite)||price<l.basePrice*.65||price>l.basePrice*1.5||pay<1||pay>12||duration<1||duration>maxDuration(l))return {ok:false,message:'Warunki poza realistycznym zakresem.'};
     const costPressure=(price/l.basePrice-1)*1.22 + (advance-l.baseAdvance)*.94 + (l.basePay-pay)*.035 + (duration-l.baseDuration)*.07;
-    const chance=clamp(.82-costPressure+(s.skills-20)/220+s.reputation/340-SEGMENTS[l.segment].sensitivity*.12,.10,.97);
+    const chance=clamp(.72-costPressure*1.25+(s.skills-20)/300+s.reputation/400-SEGMENTS[l.segment].sensitivity*.14,.08,.92);
     l.negotiated=true;
     if(rand(s)<chance){
       Object.assign(l,{price,advance,pay,duration});
@@ -126,9 +161,9 @@ export const CustomerAgent={
     log(s,'Podpisano kontrakt',`${c.service} [${c.id}]: ${c.price.toLocaleString('pl-PL')} zł${contractKind(c)!=='oneoff'?' / cykl · '+contractType(c):''}; termin realizacji do końca T${c.deadline}.`,'good');
     return c;
   },
-  deliver(s,plan,staff){
+  deliver(s,plan,staff,lostHours=0){
     for(const c of s.contracts)if(c.status==='scheduled'&&c.nextCycle<=s.week){if(mayStart(c,s.week))this.startCycle(s,c);else{c.status='complete';c.remaining=0;}}
-    let available=deliveryCapacity(s,plan,staff);
+    let available=Math.max(0,deliveryCapacity(s,plan,staff)-lostHours);
     const original=available;
     for(const c of activeContracts(s).filter(c=>c.status==='active').sort((a,b)=>a.deadline-b.deadline)){
       const used=Math.min(c.remaining,available);c.remaining-=used;available-=used;
@@ -148,6 +183,15 @@ export const CustomerAgent={
         const discountLost=c.price-price;
         if(late)c.hadDelays=true;
         log(s,'Zlecenie zrealizowane',`${c.service} [${c.id}]: przychód ${price.toLocaleString('pl-PL')} zł, pozostała należność ${balance.toLocaleString('pl-PL')} zł.${discountLost>0?' Rabat: '+discountLost.toLocaleString('pl-PL')+' zł.':''} ${late?'Bez odbudowy reputacji.':'Reputacja +'+repGain+' pkt.'}`,late?'warn':'good');
+        // Only open-ended agreements may be ended by the customer with the existing four-week notice.
+        // Already started cycles and previous invoices remain intact.
+        if(contractKind(c)==='ongoing'&&c.noticeEnd==null){
+          const risk=clamp((.04+.10*(1-s.reputation/100)+(late?.10:0))*DIFFICULTIES[s.difficulty].volatility,.015,.30);
+          if(rand(s)<risk){
+            c.noticeEnd=s.week+5;c.clientNotice=true;
+            log(s,'Klient wypowiedział abonament',`${c.service} [${c.id}]: zmiana potrzeb lub dostawcy. Okres wypowiedzenia do końca T${c.noticeEnd-1}; rozpoczęte cykle pozostają.`,'warn');
+          }
+        }
         scheduleNext(c,s.week);
         // Satisfied clients may return, but only when the original commitment is fulfilled
         // and the customer was not lost to delays or notice.
@@ -192,20 +236,22 @@ export const CustomerAgent={
 };
 export const HRAgent={
   turn(s,plan){
-    const payroll=weeklyPayroll(s);if(payroll)spend(s,'Wynagrodzenia zespołu',payroll,'payroll');
+    const wages=weeklyWages(s),support=weeklyTeamSupport(s);
+    if(wages)spend(s,'Wynagrodzenia zespołu',wages,'payroll');
+    if(support)spend(s,'Zaplecze i koszty zatrudnienia',support,'team_support');
     const staff=staffEffectiveCapacity(s,plan);
     const effects=adminEffects(s,plan);
-    if(effects.teamPenalty){log(s,'Zespół potrzebuje organizacji','Za mało czasu na koordynację: 30% mniej efektywnych godzin.','warn');}
+    if(effects.teamPenalty){log(s,'Zespół potrzebuje organizacji',`Koordynacja ${effects.available}/${effects.required} h: −${Math.round(effects.teamLoss*100)}% mocy zespołu.`,'warn');}
     for(const e of s.employees){e.morale=clamp(e.morale+effects.moraleDelta,20,100);}
     return staff;
   },
   hire(s,type){
-    const role=type==='full'?{name:'Pełny etat',hours:32,pay:1050,setup:600}:{name:'Część etatu',hours:16,pay:560,setup:350};
+    const role=STAFF_ROLES[type==='full'?'full':'part'];
     if(s.employees.length>=8)return {ok:false,message:'Limit 8 pracowników w tej edycji.'};
-    if(s.companyCash<role.setup+role.pay)return {ok:false,message:'Brak gotówki na wdrożenie i pierwszą wypłatę.'};
+    if(s.companyCash<role.setup+employeeCost(role))return {ok:false,message:'Brak gotówki na wdrożenie i pierwszą wypłatę.'};
     spend(s,'Wdrożenie pracownika',role.setup,'payroll');
-    s.employees.push({...role,id:'E'+(++s.seq),morale:75,type});s.stats.hired++;
-    log(s,'Nowy członek zespołu',`${role.name}, koszt ${role.pay} zł / tydzień.`,'good');return {ok:true};
+    s.employees.push({...role,id:'E'+(++s.seq),morale:75,type,hiredWeek:s.week});s.stats.hired++;
+    log(s,'Nowy członek zespołu',`${role.name}, koszt całkowity ${employeeCost(role)} zł / tydzień. Wdrożenie: 65% i 85% mocy w dwóch pierwszych tygodniach.`,'good');return {ok:true};
   },
   dismiss(s,id){
     const e=s.employees.find(x=>x.id===id);if(!e)return {ok:false,message:'Nie znaleziono pracownika.'};
@@ -213,6 +259,11 @@ export const HRAgent={
     log(s,'Zmiana zespołu','Zakończono współpracę. Symulacja uwzględnia koszt dwóch tygodni.','warn');return {ok:true};
   }
 };
+export function privateShortfall(s){
+  if(monthOf(s.week+1)===monthOf(s.week))return Math.max(0,-s.privateCash);
+  const salary=money(s.salary*(s.employmentWeeks+(s.employment!=='fulltime'?1:0))/Math.max(1,s.monthWeeks+1));
+  return Math.max(0,s.living-s.privateCash-salary);
+}
 export const CFOAgent={
   closeMonth(s){
     const month=monthOf(s.week);

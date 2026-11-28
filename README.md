@@ -1,21 +1,35 @@
-# CEO Simulator — Od etatu do firmy (v1.3.1)
+# CEO Simulator — Od etatu do firmy (v1.4.0)
 
 Publiczna, przeglądarkowa gra strategiczno-ekonomiczna po polsku. Projekt oparty na praktycznej Akademii Przedsiębiorcy: przez 52 tury (12 miesięcy modelowych) gracz zarządza firmą, negocjuje, podejmuje ryzyko, pracuje z klientami i rozdziela budżet prywatny od firmowego. Nie ma płatnych API ani obowiązkowego konta.
 
-## Aktualizacja z 1.0–1.2 do 1.3
+## Aktualizacja z 1.0–1.3.1 do 1.4
 
 - W ustawieniach gry wyeksportuj zapis na wszelki wypadek.
 - Rozpakuj ZIP i podmień pliki w tym samym repozytorium. Zachowaj katalog `.github`, obecne ustawienia projektu Cloudflare, powiązanie D1 i sekrety. Plik `wrangler.example.toml` jest przykładem, nie zastępuje Twojej konfiguracji.
-- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapisy v1.0, v1.1 i v1.2 i będzie je zapisywać jako v1.3. Rozliczone cykle nie są przeliczane; nowe zasady dotyczą przyszłych rozliczeń i dotychczasowych opóźnień w otwartych cyklach. Dotychczasowe umowy zachowują terminy, liczbę cykli i stan. Stare cykle nadal zaczynają się tydzień po wykonaniu poprzedniego; nie są zamieniane na umowy bezterminowe. Nie potrzeba nowej migracji D1.
+- Nie zmieniaj adresu strony: klucze LocalStorage i schemat zapisu pozostały takie same (1). Gra odczyta zapisy od v1.0 do v1.3.1 i będzie je zapisywać jako v1.4. Rozliczone cykle nie są przeliczane; nowe zasady dotyczą przyszłych rozliczeń i dotychczasowych opóźnień w otwartych cyklach. Dotychczasowe umowy zachowują terminy, liczbę cykli i stan. Stare cykle nadal zaczynają się tydzień po wykonaniu poprzedniego; nie są zamieniane na umowy bezterminowe. Nie potrzeba nowej migracji D1.
 - Workflow testów i raportowania pozostały bez zmian. Jeśli raportowanie było skonfigurowane, kolejne raporty obejmą również nowe, ograniczone kody decyzji v1.2.
 
 ### Pulpit operacyjny
 
-Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglone (godziny realizacji właściciela + efektywna praca zespołu) × wydajność. Przy niewystarczającym czasie administracji zespół ponosi 30% kary. Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura zachowuje ostatni przydział (w tym nadgodziny i wolny czas). Jeżeli limit się zmniejszy, przydziały są proporcjonalnie skracane; jeśli wzrośnie, dodatkowe godziny pozostają wolne. Zużyte godziny administracji nie mogą być odebrane w bieżącej turze.
+Plan tygodnia znajduje się nad decyzją i ofertami. Budżet czasu dotyczy właściciela. Moce realizacyjne = zaokrąglona suma godzin właściciela × jego wydajność oraz efektywnych godzin zespołu × wydajność zespołu. Wymagana koordynacja to 1 h + 1 h na pracownika; każda brakująca godzina to 15% mniej mocy zespołu (maks. 45%). Harmonogram najpierw realizuje zlecenia o najwcześniejszym terminie. Prognoza bieżącej tury odzwierciedla stan w chwili obliczenia; późniejsze decyzje mogą go zmienić. Kolejne 3 tygodnie zakładają powtórzenie aktualnego planu, wydajności i obecnych kontraktów, również cyklicznych, bez nowych wydarzeń i zrywania umów. Następna tura zachowuje ostatni przydział (w tym nadgodziny i wolny czas). Jeżeli limit się zmniejszy, przydziały są proporcjonalnie skracane; jeśli wzrośnie, dodatkowe godziny pozostają wolne. Zużyte godziny administracji nie mogą być odebrane w bieżącej turze.
 
 Zmiana godzin sprzedaży aktualizuje szacowaną liczbę nowych ofert, zależną od obecnego popytu, wiedzy, reputacji, kanału i wolnych miejsc. Losowe zmiany popytu oraz zmiany reputacji podczas realizacji mogą przesunąć wynik. W razie niedoboru przycisk przesuwa najpierw wolne godziny, następnie niezbędną część sprzedaży do realizacji, bez nadpisywania innych zajęć.
 
-**Podpowiedzi w planie (1.3.1):** wartości pod polami aktualizują się w miarę zmiany godzin. Nauka pokazuje przyrost i przewidywane kompetencje (limit 100), administracja — efekty wolnych godzin po odjęciu wykonanych kontaktów, odpoczynek — przewidywaną energię po turze z uwzględnieniem całego planu i nadgodzin oraz konsekwencje niskiej energii. Nie uwzględniają zdarzeń losowych; nie zmieniają mechaniki gry.
+**Podpowiedzi w planie (od 1.3.1):** wartości pod polami aktualizują się w miarę zmiany godzin. Nauka pokazuje przyrost i przewidywane kompetencje (limit 100), administracja — efekty wolnych godzin po odjęciu wykonanych kontaktów, odpoczynek — przewidywaną energię po turze z uwzględnieniem całego planu i nadgodzin oraz konsekwencje niskiej energii. Nie uwzględniają zdarzeń losowych; nie zmieniają mechaniki gry.
+
+### Balans i skalowanie firmy (1.4.0)
+
+- Wydajność właściciela jest ograniczona do 120%, zespołu do 110%. Korzyści z kolejnych punktów kompetencji maleją i nie zwiększają wydajności pracowników. Usprawnienia procesów i zaplecza działają w ramach tych limitów.
+- Całkowity tygodniowy koszt zatrudnienia: 905 zł (część etatu, 560 płace + 345 zaplecze) lub 1700 zł (pełny etat, 1050 płace + 650 zaplecze); wdrożenie odpowiednio 550/950 zł. W pierwszych dwóch tygodniach: 65% i 85% normalnej wydajności. Dotychczasowym pracownikom naliczamy nowy koszt zaplecza od kolejnej tury, bez zmiany ich zapisanej płacy i bez ponownego wdrożenia.
+- Oferta klienta uwzględnia konkurencję cenową; bezpośrednie koszty zależą od zakresu pracy, nie proponowanej ceny. Umowy już podpisane i otwarte oferty zachowują ceny, koszty i terminy.
+- Limit nowych kontaktów z aktywnego pozyskiwania zależy od reputacji: 2 poniżej 35, 3 od 35, 4 od 60, 5 od 85. Nowi duzi kontrahenci pojawiają się od reputacji 60. Powracający klienci i szczególne zdarzenia mają własne zasady; limit wszystkich zwykłych ofert w turze pozostaje 5 i limit otwartych 12.
+- Po zatwierdzeniu planu czasem wystąpi jedno zakłócenie, zabierające 10–25% nominalnych efektywnych godzin (zaokrąglone). Szansa zależy od poziomu trudności, liczby pracowników, energii, koordynacji, nadgodzin i ochrony; przy braku pracy nie jest losowane. Pulpit pokazuje ryzyko i rezerwę, podsumowanie rzeczywiste moce oraz niedobór.
+- Klient z umową bezterminową może wypowiedzieć ją nawet po terminowym wykonaniu, z czterotygodniowym wypowiedzeniem. Tylko przyszłe cykle są objęte zakończeniem; wcześniejsze faktury i rozpoczęte cykle pozostają. Umowy terminowe zachowują dotychczasowe zasady.
+- Ujemny prywatny budżet lub przewidywany niedobór po zamknięciu miesiąca wyświetla ostrzeżenie przed końcem tury. Wystarczająca gotówka firmy umożliwia świadomą wypłatę brakującej kwoty. Gra nie przenosi środków automatycznie i nie umarza długu.
+
+Wszystkie kwoty są fikcyjnymi parametrami gry. Celem jest nauczenie związku marży, wykorzystania zasobów, płynności, obsługi klientów i ryzyka, nie odtworzenie faktycznych stawek rynkowych. Zachowano schemat zapisu i istniejące workflow.
+
+Test porównawczy: `node scripts/stress-test.js 100` (syntetyczna firma w T34, dwa warianty strategii, ten sam punkt startowy dla każdej pary, 16 tygodni). Test nie odtwarza konkretnego zapisu gracza.
 
 ### Negocjacje i terminy
 

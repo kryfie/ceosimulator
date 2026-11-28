@@ -1,7 +1,7 @@
 import {contractKind,contractType,recurring,intervalOf,cycleLabel,serviceName,maxDuration,subcontractCost,subcontractAvailable,breakFee,agreementFee,cancellationRefund,extensionChance,agreementChance,currentDiscount,missedWeeks,cancellationRisk} from './contracts.js';
-import {POLICIES,policyChoice,costBreakdown,adminUsed,adminRemaining,mentorMode,MENTOR_MODES} from './policies.js';
+import {POLICIES,policyChoice,costBreakdown,adminUsed,adminRemaining,adminEffects,mentorMode,MENTOR_MODES} from './policies.js';
 import {deadlineFor,planCapacity,projectSchedule,salesForecast,alleviate} from './planning.js';
-import {ownerPlanEffects} from './agents.js';
+import {ownerPlanEffects,disruptionForecast,teamEfficiency,staffEffectiveCapacity,STAFF_ROLES,employeeCost,onboardingFactor,privateShortfall} from './agents.js';
 import {VERSION,INDUSTRIES,DIFFICULTIES,GOALS,EVENTS,SEGMENTS,FEEDBACK} from './data.js';
 import {newGame,act,endTurn,continueCampaign,defaultPlan,planTotal,updatePlan,fitPlan,monthlyReview,ownerCapacity,staffCapacity,efficiency,monthlyOverhead,weeklyPayroll,receivables,backlog,owed,activeContracts,openInvoices,monthOf,snapshot,upgradeCatalog,academyProgress,ACHIEVEMENTS,MentorAgent,readiness} from './engine.js';
 import {serialize, parseSave, saveGame, readGame, clearGame, download} from './storage.js';
@@ -115,18 +115,20 @@ function planPreview(p){
   const cap=planCapacity(state,p),rows=projectSchedule(state,p).rows,now=rows[0],sales=salesForecast(state,p),fix=alleviate(state,p);
   const delta=fix.delivery-p.delivery,fromSales=p.sales-fix.sales;
   const total=planTotal(p);
-  const after=salesForecast(state,fix);
+  const after=salesForecast(state,fix),admin=adminEffects(state,p),disturbance=disruptionForecast(state,p,cap.delivery);
   return `<div class="capacity-summary">
-   <div><span class="small">Moce realizacji T${state.week}</span><strong class="capacity-number">${cap.delivery}<small> h</small></strong><span class="small">${p.delivery} h Twojej pracy + ${cap.staff} h zespołu × ${pct(cap.multiplier*100)} wydajności</span></div>
+   <div><span class="small">Moce realizacji T${state.week}</span><strong class="capacity-number">${cap.delivery}<small> h</small></strong><span class="small">${p.delivery} h × ${pct(cap.multiplier*100)} właściciel + ${cap.staff} h × ${pct(cap.teamMultiplier*100)} zespół</span></div>
    <div><span class="small">Do wykonania do końca T${state.week}</span><strong class="capacity-number">${now.dueHours}<small> h</small></strong><span class="small">Łącznie z zaległościami · portfel ${now.backlog} h</span></div>
    <div class="${now.shortfall?'capacity-alert':'capacity-ok'}"><span class="small">${now.shortfall?'Brakuje do terminu':'Nadwyżka względem terminów'}</span><strong class="capacity-number">${now.shortfall||Math.max(0,cap.delivery-now.dueHours)}<small> h</small></strong><span class="small">${now.shortfall?'Zlecenia zagrożone opóźnieniem':'Wcześniejsza realizacja kolejnych zleceń'}</span></div>
   </div>
   <div class="utilization"><div class="util-track" role="img" aria-label="Podział czasu właściciela">${planFields.map(([key,label])=>`<span class="time-${key}" title="${label}: ${p[key]} h" style="width:${100*p[key]/Math.max(1,cap.owner)}%"></span>`).join('')}</div><div class="util-legend">${planFields.map(([key,label])=>`<span><i class="time-${key}"></i>${label.split(' ')[0]} ${p[key]} h</span>`).join('')}<span>Wolne ${Math.max(0,cap.owner-total)} h</span></div></div>
-  <div class="sales-insight"><div><span class="small">Pozyskiwanie po tej turze</span><strong>${leadRange(sales)} nowych ofert</strong><span class="small">Szacunek dla ${p.sales} h sprzedaży · ${sales.slots} wolnych miejsc po wygasaniu ofert${sales.repeats?' · w tym powracający: '+sales.repeats:''}</span></div>${now.shortfall&&delta?btn('Przesuń '+delta+' h na realizację','rebalance','','small secondary'):''}${now.shortfall&&delta?`<p class="small">Przesunięcie: ${delta-fromSales} h wolnego czasu + ${fromSales} h sprzedaży. Prognoza ofert: ${leadRange(sales)} → ${leadRange(after)}.</p>`:''}${academyHelp()&&now.shortfall&&!delta?'<p class="small">Brak wolnego czasu i czasu sprzedaży do przeniesienia. Rozważ inne przydziały, nadgodziny, zespół lub mniej kontraktów.</p>':''}</div>
-  ${cap.staffRaw!==cap.staff?note('Za mało administracji: zespół traci 30% swoich godzin.','warning'):''}
+  <div class="sales-insight"><div><span class="small">Pozyskiwanie po tej turze</span><strong>${leadRange(sales)} nowych ofert</strong><span class="small">Szacunek dla ${p.sales} h sprzedaży · ${sales.slots} wolnych miejsc · limit nowych klientów wg reputacji: ${sales.commercialLimit}${sales.repeats?' · w tym powracający: '+sales.repeats:''}</span></div>${now.shortfall&&delta?btn('Przesuń '+delta+' h na realizację','rebalance','','small secondary'):''}${now.shortfall&&delta?`<p class="small">Przesunięcie: ${delta-fromSales} h wolnego czasu + ${fromSales} h sprzedaży. Prognoza ofert: ${leadRange(sales)} → ${leadRange(after)}.</p>`:''}${academyHelp()&&now.shortfall&&!delta?'<p class="small">Brak wolnego czasu i czasu sprzedaży do przeniesienia. Rozważ inne przydziały, nadgodziny, zespół lub mniej kontraktów.</p>':''}</div>
+  ${admin.teamPenalty?note('Za mało koordynacji: '+admin.available+'/'+admin.required+' h. Zespół traci '+pct(admin.teamLoss*100)+' mocy.','warning'):''}
+  ${disturbance.chance>0?`<div class="risk-strip ${now.dueHours>cap.delivery-disturbance.max?'risk':''}"><div><strong>Ryzyko zakłócenia: ${pct(disturbance.chance*100)}</strong><span class="small">Możliwa strata ${disturbance.min}–${disturbance.max} h po zakończeniu planowania</span></div><div><strong>Rezerwa: ${Math.max(0,cap.delivery-now.dueHours)} h</strong><span class="small">Wariant po zakłóceniu: ${cap.delivery-disturbance.max} h mocy</span></div></div>`:''}
+  ${state.employees.length?`<div class="small">Planowane wykorzystanie mocy firmy: <strong>${pct(cap.delivery?now.used/cap.delivery*100:0)}</strong> · całkowity tygodniowy koszt zespołu: <strong>${cash(weeklyPayroll(state))}</strong> niezależnie od obłożenia.</div>`:''}
   <div class="schedule-heading"><strong>Harmonogram realizacji</strong><span class="small">kolejność według terminu</span></div>
   <div class="schedule-list">${rows.map((r,j)=>`<div class="schedule-row ${j===0?'current':''}"><span class="week-label">T${r.week} ${j===0?'<small>TERAZ</small>':''}</span><div><div class="load-track" role="img" aria-label="${r.used} z ${r.capacity} h wykorzystane"><span style="width:${r.capacity?100*r.used/r.capacity:0}%" class="${r.shortfall?'overload':'load-fill'}"></span></div><span class="small">${r.used}/${r.capacity} h pracy · do terminu ${r.dueHours} h</span></div><strong class="${r.shortfall?'negative':'positive'}">${r.shortfall?'−'+r.shortfall+' h':'✓ '+r.free+' h wolne'}</strong></div>${r.missed.length?`<div class="missed-list">${r.missed.map(c=>`<span>#${esc(c.id)} ${esc(serviceName(c))} · ${c.hours} h po terminie T${c.deadline}</span>`).join('')}</div>`:''}`).join('')}</div>
-  <p class="small">T${state.week}: aktualne moce i podpisane umowy. Kolejne tygodnie: gdyby powtórzyć obecny plan i wydajność. Bez nowych ofert, zmian morale, zdarzeń, zrywania umów. Cykle zgodnie z umową; wydłużenie realizacji może przesunąć następny start. W przyszłych tygodniach administracja nie obejmuje dzisiejszych zużytych godzin. Oferty to szacunek, nie gwarancja.</p>`;
+  <p class="small">T${state.week}: aktualne moce i podpisane umowy. Kolejne tygodnie: gdyby powtórzyć obecny plan i wydajność. Bez nowych ofert, zmian morale, zakłóceń i zrywania umów. Wdrażani pracownicy stopniowo uzyskują pełną wydajność. Cykle zgodnie z umową; wydłużenie realizacji może przesunąć następny start. W przyszłych tygodniach administracja nie obejmuje dzisiejszych zużytych godzin. Oferty to szacunek, nie gwarancja.</p>`;
 }
 const explainedFields=['learning','admin','rest'];
 const oneDecimal=n=>Number(n.toFixed(1)).toLocaleString('pl-PL',{minimumFractionDigits:0,maximumFractionDigits:1});
@@ -140,7 +142,8 @@ function planEffectsText(s,p){
   const adminDetails=[
     a.paymentBonus?'Wpłaty +6 p.p.':'Brak bonusu wpłat',
     ...(a.skillBonus&&s.skills+learningApplied<100?['premia nauki +'+oneDecimal(Math.min(a.skillBonus,100-s.skills-learningApplied))]:[]),
-    ...(a.teamPenalty?['zespół −30% mocy']:[]),
+    ...(a.required?['koordynacja '+a.available+'/'+a.required+' h']:[]),
+    ...(a.teamPenalty?['zespół −'+pct(a.teamLoss*100)+' mocy']:[]),
     ...(a.moraleDelta?['morale '+(a.moraleDelta>0?'+1':'−2')]:[]),
     ...(a.reputationRisk?['−1 reputacji, jeśli po turze pozostaną umowy']:[]),
     ...(a.manualContacts?['do '+a.manualContacts+(a.manualContacts===1?' przypomnienia':' przypomnień')]:[]),
@@ -182,7 +185,7 @@ function dashboard(){
   let risk=state.negativeStreak?note('Ujemne saldo. Dwa takie tygodnie z rzędu kończą rozgrywkę.','danger'):forecastMin<0?note('Prognoza stresowa schodzi poniżej zera: '+cash(forecastMin)+'.','warning'):academyHelp()?note('Wskazówka CFO: należności ≠ gotówka. Każda faktura ma termin zapłaty.'):'';
 
   return `<div class="titlebar"><div><div class="eyebrow">Twoja firma · miesiąc ${monthOf(state.week)}</div><h2>${esc(state.name)}</h2></div><div class="row">${pill(careerLabel[state.employment],'blue')}${pill('Kompetencje '+format(state.skills)+'/100')}${pill('Popyt '+pct(state.demand*100),state.demand<.85?'amber':'green')}</div></div>${kpis()}
-  ${state.status!=='playing'?endPanel():`${state.week===1?note('<strong>Pierwsza tura:</strong> wybierz decyzję tygodnia, przejrzyj oferty i podpisz maksymalnie tyle pracy, ile możesz dostarczyć. Ustal plan godzin, a potem kliknij Zakończ tydzień.'):''}${planPanel()}<div class="operations-lower">${eventPanel()}${leadsPanel(5)}</div><div class="dashboard-lower">${panel('Prognoza gotówki',chart(snap.forecast)+'<p class="small panel-pad">8 tygodni, znane należności i stałe koszty. W stresie wpłaty są opóźnione i pomniejszone. Nie zakłada nowych kontraktów ani nieznanego podatku.</p>')}${panel('Dziennik zdarzeń',timeline(6),btn('Pełny','nav','data-tab="log"','small ghost'))}</div>${risk}`}${last?panel('Ostatni zamknięty miesiąc',`<div class="grid3 panel-pad"><div><span class="small">Przychód</span><h2>${cash(last.revenue)}</h2></div><div><span class="small">Zysk po modelowym podatku</span><h2 class="${sign(last.net)}">${cash(last.net)}</h2></div><div><span class="small">Wypłaty właściciela</span><h2>${cash(last.draws)}</h2></div></div>`,btn('Raport mentora','nav','data-tab="academy"','small ghost')):''}`;
+  ${state.status!=='playing'?endPanel():`${privateShortfall(state)>0?note('Budżet prywatny: prognozowany niedobór '+cash(privateShortfall(state))+' po tej turze. '+btn('Finanse','nav','data-tab="finance"','small secondary'),'warning'):''}${state.week===1?note('<strong>Pierwsza tura:</strong> wybierz decyzję tygodnia, przejrzyj oferty i podpisz maksymalnie tyle pracy, ile możesz dostarczyć. Ustal plan godzin, a potem kliknij Zakończ tydzień.'):''}${planPanel()}<div class="operations-lower">${eventPanel()}${leadsPanel(5)}</div><div class="dashboard-lower">${panel('Prognoza gotówki',chart(snap.forecast)+'<p class="small panel-pad">8 tygodni, znane należności i stałe koszty. W stresie wpłaty są opóźnione i pomniejszone. Nie zakłada nowych kontraktów ani nieznanego podatku.</p>')}${panel('Dziennik zdarzeń',timeline(6),btn('Pełny','nav','data-tab="log"','small ghost'))}</div>${risk}`}${last?panel('Ostatni zamknięty miesiąc',`<div class="grid3 panel-pad"><div><span class="small">Przychód</span><h2>${cash(last.revenue)}</h2></div><div><span class="small">Zysk po modelowym podatku</span><h2 class="${sign(last.net)}">${cash(last.net)}</h2></div><div><span class="small">Wypłaty właściciela</span><h2>${cash(last.draws)}</h2></div></div>`,btn('Raport mentora','nav','data-tab="academy"','small ghost')):''}`;
 }
 function endPanel(){
   const win=state.reason==='goal_met',crash=state.status==='bankrupt';
@@ -210,11 +213,11 @@ function recurrenceSummary(c){
   return contractType(c)+' · '+(type==='ongoing'?'do wypowiedzenia':c.cycles+' cykle')+' · wypowiedzenie 4 tyg.';
 }
 function contractStatus(c){
-  if(c.noticeEnd!=null&&['active','scheduled'].includes(c.status))return 'Wypowiedzenie do T'+(c.noticeEnd-1);
+  if(c.noticeEnd!=null&&['active','scheduled'].includes(c.status))return (c.clientNotice?'Klient wypowiedział do T':'Wypowiedzenie do T')+(c.noticeEnd-1);
   if(c.endReason==='agreement')return 'Porozumienie';
   if(c.endReason==='breach')return 'Zerwany';
   if(c.endReason==='client')return 'Klient zrezygnował';
-  if(c.status==='complete'&&c.noticeEnd!=null)return 'Wypowiedziany';
+  if(c.status==='complete'&&c.noticeEnd!=null)return c.clientNotice?'Wypowiedziany przez klienta':'Wypowiedziany';
   return c.status==='scheduled'?'Oczekuje na cykl':c.status==='active'&&c.late?'Po terminie':statusLabel[c.status];
 }
 function contracts(){
@@ -249,14 +252,14 @@ function invoiceDetails(id){
  <div><div><strong>Zewnętrzna obsługa należności</strong><p>40 zł; bez godzin właściciela; 60% szans natychmiastowej wpłaty.</p></div>${btn('Zleć · 40 zł','followup',attrs+' data-method="paid" '+(unavailable||state.companyCash<40?'disabled':''),'secondary small')}</div></div>
  <p class="small">Jedno przypomnienie na fakturę w tygodniu. Własny kontakt zużywa czas administracji, który nie będzie dostępny na koordynację zespołu.</p>`);
 }
-const costNames={setup:'Uruchomienie firmy',direct:'Bezpośrednia realizacja',fixed:'Koszty stałe',public:'Składki i opłaty',marketing:'Marketing',payroll:'Zespół',subcontract:'Podwykonawcy',contract_exit:'Rekompensaty i kary',investment:'Inwestycje',writeoff:'Nieściągalne faktury',tax:'Podatek modelowy',operating:'Inne koszty operacyjne'};
+const costNames={setup:'Uruchomienie firmy',direct:'Bezpośrednia realizacja',fixed:'Koszty stałe',public:'Składki i opłaty',marketing:'Marketing',payroll:'Wynagrodzenia zespołu',team_support:'Zaplecze i koszty zatrudnienia',subcontract:'Podwykonawcy',contract_exit:'Rekompensaty i kary',investment:'Inwestycje',writeoff:'Nieściągalne faktury',tax:'Podatek modelowy',operating:'Inne koszty operacyjne'};
 function costPanel(){
  const s=state,breakdown=costBreakdown(s),month=monthOf(s.week),groups=Object.create(null);
  for(const e of s.ledger.filter(e=>e.month===month&&e.account==='company'&&e.expense>0))groups[e.category]=(groups[e.category]||0)+e.expense;
  const pending=Object.entries(s.pendingPolicies||{});
  return panel('Struktura kosztów',`<div class="panel-pad cost-grid"><div><div class="section-label">ZAKSIĘGOWANE W MIESIĄCU ${month}</div>${Object.entries(groups).sort((a,b)=>b[1]-a[1]).map(([key,value])=>`<div class="metric-line cost-line"><span>${esc(Object.hasOwn(costNames,key)?costNames[key]:key)}</span><strong>${cash(value)}</strong></div>`).join('')||'<p class="small">Brak zaksięgowanych kosztów.</p>'}<div class="metric-line cost-total"><strong>Razem</strong><strong>${cash(Object.values(groups).reduce((a,b)=>a+b,0))}</strong></div></div>
  <div><div class="section-label">STAŁE OBCIĄŻENIA NA KONIEC MIESIĄCA</div>${breakdown.rows.map(r=>`<div class="metric-line cost-line"><span>${esc(r.label)}</span><strong>${cash(r.amount)}</strong></div>`).join('')}<div class="metric-line cost-total"><strong>Razem stałe</strong><strong>${cash(breakdown.total)}</strong></div>
- <p class="small">Dodatkowo płace ${cash(weeklyPayroll(s))}/tydz. i modelowy podatek 15% dodatniego wyniku. Kwoty składek są fikcyjne, nie odzwierciedlają prawa.</p></div></div>
+ <p class="small">Dodatkowo całkowite koszty zespołu ${cash(weeklyPayroll(s))}/tydz. i modelowy podatek 15% dodatniego wyniku. Kwoty składek są fikcyjne, nie odzwierciedlają prawa.</p></div></div>
  <div class="panel-pad cost-footer row between"><span class="small">${pending.length?'Zaplanowane od kolejnego miesiąca: '+pending.map(([k,v])=>esc(POLICIES[k].name)+': '+esc(POLICIES[k].options[v].label)).join(' · '):'Zmieniaj wydatki przez decyzje, nie dowolne kwoty.'}</span>${btn('Ustaw budżet…','cost-dialog',s.status==='playing'?'':'disabled','secondary')}</div>`);
 }
 function policyDetails(){
@@ -278,13 +281,16 @@ function finance(){
   ${panel('Księga przepływów i kosztów',table(['Tydz.','Opis','Budżet','Przepływ','Przychód','Koszt'],s.ledger.slice().reverse().slice(0,70).map(e=>['T'+e.week,esc(e.label),e.account==='private'?'Prywatny':'Firma',`<span class="${sign(e.delta)}">${e.delta?cash(e.delta):'—'}</span>`,e.revenue?cash(e.revenue):'—',e.expense?cash(e.expense):'—'])),btn('Eksport raportu','export-report','','small ghost'))}`;
 }
 function team(){
- const s=state,p=s.status==='playing',cap=ownerCapacity(s),staff=staffCapacity(s);
+ const s=state,p=s.status==='playing',cap=ownerCapacity(s),staff=staffCapacity(s),effective=Math.round(staffEffectiveCapacity(s,s.plan)*teamEfficiency(s)),payroll=weeklyPayroll(s);
+ const baseline=INDUSTRIES[s.industry].rate*(1-INDUSTRIES[s.industry].costRatio);
+ const minHours=Math.ceil(payroll/baseline);
  return `<div class="titlebar"><div><div class="eyebrow">HR Agent · automatyzacja</div><h2>Zespół i rozwój</h2></div>${pill(careerLabel[s.employment],'blue')}</div>
- <div class="grid3">${metric('Czas właściciela',cap+' h','Na tydzień, bez nadgodzin')}${metric('Moce zespołu',staff+' h',s.employees.length+' pracowników')}${metric('Produktywność',pct(efficiency(s)*100),'Mnożnik godzin realizacji','positive')}</div>
- ${panel('Zarządzanie zespołem',`<div class="panel-pad stack"><p class="muted">Pracownicy generują moce na realizację, ale kosztują także w tygodniu bez zamówień. Bez czasu na zarządzanie ich wydajność spada.</p>
- <div class="grid2"><article class="list-card"><h3>Część etatu</h3><p>16 h / tydzień (nominalnie)</p><p><strong>560 zł / tydzień</strong> · wdrożenie 350 zł</p>${btn('Zatrudnij','hire-dialog',`data-type="part" ${!p||s.week<4?'disabled':''}`,'primary')}</article><article class="list-card"><h3>Pełny etat</h3><p>32 h / tydzień (nominalnie)</p><p><strong>1 050 zł / tydzień</strong> · wdrożenie 600 zł</p>${btn('Zatrudnij','hire-dialog',`data-type="full" ${!p||s.week<4?'disabled':''}`,'primary')}</article></div>
+ <div class="grid3">${metric('Czas właściciela',cap+' h','Na tydzień, bez nadgodzin')}${metric('Moce zespołu',effective+' h',staff+' h po morale i wdrożeniu · '+s.employees.length+' pracowników')}${metric('Wydajność właściciela / zespołu',pct(efficiency(s)*100)+' / '+pct(teamEfficiency(s)*100),'Oddzielne mnożniki realizacji','positive')}</div>
+ ${panel('Zarządzanie zespołem',`<div class="panel-pad stack"><p class="muted">Pracownicy generują moce, ale kosztują także w tygodniu bez zamówień. Pierwsze dwa tygodnie to 65% i 85% ich normalnych mocy. Koordynacja: 1 h plus 1 h na osobę.</p>
+ ${s.employees.length?`<div class="terms-block"><div class="metric-line"><span>Całkowity koszt zespołu / tydzień</span><strong>${cash(payroll)}</strong></div><div class="metric-line"><span>Koszt 1 h dostępnej mocy zespołu</span><strong>${effective?cash(payroll/effective):'—'}</strong></div><div class="metric-line"><span>Szacunkowe minimum pracy na pokrycie zespołu*</span><strong>${minHours} h</strong></div><p class="small">* Przy bazowej marży usług branży, bez pozostałych kosztów firmy. Rzeczywista rentowność zależy od wyceny i obłożenia.</p></div>`:''}
+ <div class="grid2"><article class="list-card"><h3>Część etatu</h3><p>16 h / tydzień (nominalnie)</p><p><strong>${cash(employeeCost(STAFF_ROLES.part))} / tydzień</strong> · wdrożenie ${cash(STAFF_ROLES.part.setup)}</p>${btn('Zatrudnij','hire-dialog',`data-type="part" ${!p||s.week<4?'disabled':''}`,'primary')}</article><article class="list-card"><h3>Pełny etat</h3><p>32 h / tydzień (nominalnie)</p><p><strong>${cash(employeeCost(STAFF_ROLES.full))} / tydzień</strong> · wdrożenie ${cash(STAFF_ROLES.full.setup)}</p>${btn('Zatrudnij','hire-dialog',`data-type="full" ${!p||s.week<4?'disabled':''}`,'primary')}</article></div>
  ${s.week<4?'<p class="small">Zatrudnianie odblokuje się w 4. tygodniu.</p>':''}
- ${s.employees.map((e,j)=>`<div class="list-card"><div class="row between"><strong>Pracownik ${j+1} · ${esc(e.name)}</strong>${pill(cash(e.pay)+'/tydz.')}</div>${progress('Morale',e.morale)}<div class="row between"><span class="small">${e.hours} nominalnych godzin</span>${btn('Zakończ współpracę','dismiss-dialog',`data-id="${esc(e.id)}" ${!p?'disabled':''}`,'small ghost')}</div></div>`).join('')||'<p class="small">Nie masz jeszcze pracowników.</p>'}</div>`)}
+ ${s.employees.map((e,j)=>`<div class="list-card"><div class="row between"><strong>Pracownik ${j+1} · ${esc(e.name)}</strong>${pill(cash(employeeCost(e))+'/tydz.')}</div>${progress('Morale',e.morale)}<div class="row between"><span class="small">${e.hours} nominalnych godzin · wdrożenie ${pct(onboardingFactor(s,e)*100)}</span>${btn('Zakończ współpracę','dismiss-dialog',`data-id="${esc(e.id)}" ${!p?'disabled':''}`,'small ghost')}</div></div>`).join('')||'<p class="small">Nie masz jeszcze pracowników.</p>'}</div>`)}
  ${panel('Inwestycje i automatyzacje',`<div class="panel-pad grid2">${upgradeCatalog(s).map(u=>`<article class="list-card"><div class="row between"><strong>${esc(u.name)}</strong>${s.upgrades.includes(u.id)?pill('Wdrożono','green'):pill(cash(u.cost))}</div><p class="small">${esc(u.desc)}</p>${btn(s.upgrades.includes(u.id)?'Wdrożono':'Kup i wdróż','upgrade-dialog',`data-id="${u.id}" ${!p||s.upgrades.includes(u.id)||s.week<3?'disabled':''}`,'secondary')}</article>`).join('')}</div>`,s.week<3?pill('Od T3','amber'):'')}
  ${panel('Etat i własna działalność',`<div class="panel-pad stack"><div class="row between"><strong>${esc(careerLabel[s.employment])}</strong>${pill(s.employment==='fulltime'?'Bez pensji etatowej':cash(s.salary)+'/mies.','blue')}</div>
  ${s.employment==='employed'?'<p>Wypowiedzenie trwa w symulacji 4 tygodnie. Po nim dostępne jest 40 h tygodniowo, ale znika pensja. Sprawdź warunki gotowości poniżej.</p>':s.employment==='notice'?'<p>Pełna działalność od tygodnia '+s.noticeUntil+'.</p>':'<p>Firma jest Twoim głównym źródłem dochodu.</p>'}
@@ -343,14 +349,14 @@ function offerRisk(l){
   <div class="small">Termin: koniec T${deadline} · moce ${due.capacity} h/tydz. · zaległa praca w T${deadline}: ${earlier.shortfall} → ${due.shortfall} h.</div>
   ${risk?'<div>Przy obecnym planie zlecenie może spóźnić się lub opóźnić inne umowy. Opóźnienia obniżają cenę i reputację, a klient może zrezygnować.</div>':'<div>Nowe zlecenie mieści się w prognozowanych mocach. Możesz nadal mieć wcześniejsze zaległości.</div>'}
   ${recurring(l)?`<div class="small">Prognoza kolejnych cykli na ${weeks} tygodni · ${firstMiss?'ryzyko niedoboru od T'+firstMiss.week:'brak przewidywanego opóźnienia nowej umowy'}</div>`:''}
-  <div class="small">Symulacja według ostatniego poprawnego planu i stałej wydajności, bez nowych umów, zdarzeń ani rezygnacji klientów.</div></div>`;
+  <div class="small">Symulacja według ostatniego poprawnego planu, bez nowych umów, zakłóceń i rezygnacji klientów. Pozostaw rezerwę na ryzyko.</div></div>`;
 }
 function leadDetails(id,message=''){
   const l=state.leads.find(x=>x.id===id&&x.status==='open');
   if(!l){closeModal();render();return;}
   const margin=l.price-l.cost;
   modal(esc(serviceName(l))+' · #'+esc(l.id),`<div class="row between"><span class="small">${esc(SEGMENTS[l.segment].name)}${l.repeatOf?' · Powracający klient':''} · oferta ważna do końca T${l.expires}${' · '+contractType(l)}</span><strong class="week-marker">TYDZIEŃ ${state.week}</strong></div>
-  <section class="terms-block"><div class="section-label">1 / OBOWIĄZUJĄCE WARUNKI OFERTY</div><div class="grid2 terms-highlight"><div><span class="small">Cena za cykl</span><h2>${cash(l.price)}</h2><span class="small">Koszt ${cash(l.cost)} · marża ${cash(margin)} (${cash(margin/l.hours)}/h)</span></div><div><span class="small">Termin wykonania przy podpisaniu teraz</span><h2>koniec T${deadlineFor(state.week,l.duration)}</h2><span class="small">${l.duration} tyg. (T${state.week} to pierwszy tydzień)</span></div></div>
+  <section class="terms-block"><div class="section-label">1 / OBOWIĄZUJĄCE WARUNKI OFERTY</div><div class="grid2 terms-highlight"><div><span class="small">Cena za cykl</span><h2>${cash(l.price)}</h2><span class="small">Koszt bezpośredni ${cash(l.cost)} · nadwyżka ${cash(margin)} (${cash(margin/l.hours)}/h) przed kosztami zespołu i stałymi</span></div><div><span class="small">Termin wykonania przy podpisaniu teraz</span><h2>koniec T${deadlineFor(state.week,l.duration)}</h2><span class="small">${l.duration} tyg. (T${state.week} to pierwszy tydzień)</span></div></div>
   <div class="metric-line"><span>Typ umowy</span><strong>${esc(recurrenceSummary(l))}</strong></div>${recurring(l)?`<div class="metric-line"><span>Planowana wartość / 4 tyg. *</span><strong>${cash(l.price*(contractKind(l)==='weekly'?4:contractKind(l)==='legacy'?Math.min(4,l.cycles):1))}</strong></div><div class="small">* Szacunek przy terminowej realizacji i aktywnej umowie, nie gwarancja wpłaty. Rezerwacja pracy: ${l.hours} h na każdy cykl. Wypowiedzenie 4 tyg., porozumienie lub zerwanie z rekompensatą.</div>`: ''}<div class="metric-line"><span>Praca na cykl</span><strong>${l.hours} h</strong></div><div class="metric-line"><span>Zaliczka na początku cyklu</span><strong>${cash(l.price*l.advance)} (${pct(l.advance*100)})</strong></div><div class="metric-line"><span>Płatność reszty (po wykonaniu, nie od podpisania)</span><strong>${l.pay} tyg. później</strong></div><div class="metric-line"><span>Natychmiastowa zmiana gotówki</span><strong class="${sign(l.price*l.advance-l.cost)}">${cash(l.price*l.advance-l.cost)}</strong></div></section>
   ${offerRisk(l)}
   ${state.companyCash+l.price*l.advance-l.cost<0?note('Może zabraknąć gotówki na koszt bezpośredni.','danger'):''}
@@ -405,7 +411,7 @@ function applyPreset(name){
  const overtime=!!(planDraft||state.plan).overtime;const cap=ownerCapacity(state)+(overtime?10:0);
  let p=defaultPlan(state,overtime);
  if(name!=='balanced'){
-   p={sales:0,delivery:0,learning:0,admin:Math.min(3,Math.floor(cap*.15)),rest:Math.min(3,Math.floor(cap*.18)),overtime};
+   p={sales:0,delivery:0,learning:0,admin:Math.min(Math.max(2,state.employees.length+1),Math.floor(cap*.25)),rest:Math.min(3,Math.floor(cap*.18)),overtime};
    if(name==='sales'){p.sales=Math.floor(cap*.65);p.delivery=cap-planTotal(p);}
    if(name==='delivery'){p.delivery=Math.floor(cap*.73);p.sales=cap-planTotal(p);}
    if(name==='rest'){p.rest=Math.floor(cap*.55);p.learning=Math.floor(cap*.15);p.sales=cap-planTotal(p);}
@@ -420,8 +426,12 @@ function perform(type,payload={},close=true){
  if(state.status==='playing'&&planTotal(state.plan)>ownerCapacity(state)+(state.plan.overtime?10:0)){state.plan=fitPlan(state);r.message=(r.message||'')+' Limit spadł — przydział czasu skrócono proporcjonalnie.';}
  planDraft=null;commit();if(close)closeModal();render();showToast(r.message||'Decyzja zapisana.');return r;
 }
-function finishWeek(){
+function finishWeek(confirmed=false){
  if(tab==='dashboard')refreshPlan();const p=planDraft||state.plan;
+ const shortage=privateShortfall(state);
+ if(!confirmed&&state.event?.resolved&&shortage>0){
+   modal('Uwaga: prywatna płynność',`<p>Po tej turze budżet prywatny może być ujemny o <strong>${cash(shortage)}</strong>. Firma ma ${cash(state.companyCash)}. Dwa tygodnie z ujemnym saldem kończą kampanię.</p><p class="small">Wypłata właściciela zmniejszy gotówkę firmy, ale nie zmieni jej zysku. To Ty decydujesz, ile wypłacić i ile pozostawić na zobowiązania.</p><div class="dialog-actions">${btn('Anuluj','close-dialog','','ghost')}${btn('Kontynuuj mimo ryzyka','end-turn-confirm','','danger')}${btn('Przejdź do finansów','private-finance','','secondary')}${state.companyCash>=shortage?btn('Wypłać '+cash(shortage),'private-cover','','primary'):''}</div>`);return;
+ }
  const r=endTurn(state,p);
  if(!r.ok){tab='dashboard';render();showToast(r.message,'error');if(!state.event.resolved)document.querySelector('.event')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
  record({...state,week:r.week},'turn','end');
@@ -430,6 +440,7 @@ function finishWeek(){
  commit(true);planDraft=null;tab='dashboard';render();startTiming(true);
  const hist=state.history.at(-1),prev=state.history.at(-2),entries=state.log.filter(l=>l.week===r.week).slice(0,7);
  modal('Tydzień '+r.week+' · podsumowanie',`<div class="grid2"><div class="list-card"><span class="small">Gotówka firmy</span><h2 class="${sign(hist.cash)}">${cash(hist.cash)}</h2><span class="small">${prev?'Zmiana od poprzedniego tygodnia: '+cash(hist.cash-prev.cash):'Pierwsza tura'}</span></div><div class="list-card"><span class="small">Nowe zapytania</span><h2>${hist.leads}</h2><span class="small">Sprzedaż: ${hist.plan.sales} h · wykonano ${hist.delivered} z ${hist.deliveryCapacity??hist.delivered} h mocy</span></div></div>
+ ${hist.disruptionHours?note('Zakłócenie: planowane '+hist.plannedCapacity+' h, faktyczne '+hist.deliveryCapacity+' h (−'+hist.disruptionHours+' h).','warning'):''}
  ${hist.shortfall?note('Do terminu zabrakło <strong>'+hist.shortfall+' h</strong> pracy. Wymagane: '+hist.dueHours+' h; dostępne: '+hist.deliveryCapacity+' h.','warning'):note('Brak brakujących godzin względem terminów przypadających na tę turę.','success')}
  ${r.month?note('Miesiąc '+r.month.month+' zamknięty · wynik po podatku modelowym: <strong>'+cash(r.month.net)+'</strong>',r.month.net>=0?'success':'warning'):''}
  ${r.month&&mentorMode(state)!=='veteran'?reviewBody(monthlyReview(state,r.month)):''}
@@ -455,6 +466,9 @@ document.addEventListener('click',async e=>{
   if(a==='home'){commit();pauseTiming();state=null;planDraft=null;tab='dashboard';closeModal();render();window.scrollTo(0,0);return;}
   if(a==='nav'){if(tab==='dashboard'&&b.dataset.tab!=='dashboard')planDraft=null;tab=nav.some(x=>x[0]===b.dataset.tab)?b.dataset.tab:'dashboard';render();window.scrollTo(0,0);return;}
   if(a==='end-turn'){finishWeek();return;}
+  if(a==='end-turn-confirm'){closeModal();finishWeek(true);return;}
+  if(a==='private-finance'){closeModal();tab='finance';planDraft=null;render();return;}
+  if(a==='private-cover'){const amount=privateShortfall(state);if(amount>0)perform('transfer',{direction:'withdraw',amount});return;}
   if(a==='event'){perform('event',{index:Number(b.dataset.index)},false);return;}
   if(a==='lead'){leadDetails(id);return;}
   if(a==='accept'||a==='reject'){
@@ -470,7 +484,7 @@ document.addEventListener('click',async e=>{
     modal(direction==='inject'?'Wpłać własny kapitał':'Wypłata właściciela',`<p>Dostępne: ${cash(direction==='inject'?state.privateCash:state.companyCash)}. Transfer nie jest przychodem ani kosztem firmy.</p><form id="transfer" data-direction="${direction}" class="stack"><label class="field"><span>Kwota (zł)</span><input type="number" min="1" max="${Math.max(1,direction==='inject'?state.privateCash:state.companyCash)}" name="amount" required></label><div class="dialog-actions"><button class="btn primary" type="submit">Wykonaj transfer</button></div></form>`);return;}
   if(a==='loan-dialog'){confirmModal('Finansowanie pomostowe','Firma otrzyma teraz 2 500 zł. Za 6 tygodni automatycznie spłaci 2 750 zł. To fikcyjny instrument gry.','loan','Zaciągnij finansowanie','',true);return;}
   if(a==='loan'){perform('loan');return;}
-  if(a==='hire-dialog'){confirmModal('Zatrudnienie',b.dataset.type==='full'?'Wdrożenie kosztuje 600 zł, potem 1 050 zł co tydzień niezależnie od sprzedaży.':'Wdrożenie kosztuje 350 zł, potem 560 zł co tydzień niezależnie od sprzedaży.','hire','Zatrudnij',`data-type="${b.dataset.type}"`);return;}
+  if(a==='hire-dialog'){const role=STAFF_ROLES[b.dataset.type==='full'?'full':'part'];confirmModal('Zatrudnienie',`Wdrożenie ${cash(role.setup)}, następnie ${cash(employeeCost(role))} co tydzień (płace ${cash(role.pay)} + zaplecze ${cash(employeeCost(role)-role.pay)}), niezależnie od sprzedaży. Pierwsze dwa tygodnie: 65% i 85% normalnej wydajności.`,'hire','Zatrudnij',`data-type="${b.dataset.type}"`);return;}
   if(a==='hire'){perform('hire',{type:b.dataset.type});return;}
   if(a==='dismiss-dialog'){const em=state.employees.find(x=>x.id===id);if(em)confirmModal('Zakończyć współpracę?',`Koszt symulacji: ${cash(em.pay*2)}. Zespół przestanie generować moce realizacji.`,'dismiss','Zakończ',`data-id="${esc(id)}"`,true);return;}
   if(a==='dismiss'){perform('dismiss',{id});return;}

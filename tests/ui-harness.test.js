@@ -101,5 +101,21 @@ test('UI handlers render setup, create a game, resolve event, accept a contract,
 
   assert.ok(store.has('ceo-simulator-backup-v1'));
   await click('nav',{tab:'settings'});assert.match(html,/Eksportuj zapis/);
+  await click('home');
+  const cashCase=JSON.parse(store.get('ceo-simulator-save-v1'));
+  Object.assign(cashCase.state,{privateCash:-200,companyCash:10000,negativeStreak:1});
+  cashCase.state.event.resolved=true;cashCase.state.event.choice=0;
+  store.set('ceo-simulator-save-v1',JSON.stringify(cashCase));
+  await click('resume');
+  assert.match(html,/prognozowany niedobór/);
+  await click('end-turn');
+  assert.match(dialogHtml,/Uwaga: prywatna płynność/);
+  assert.match(dialogHtml,/Wypłać 200 zł/);
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.week,cashCase.state.week);
+  await click('private-cover');
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.privateCash,0);
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.companyCash,9800);
+  await click('end-turn');
+  assert.equal(JSON.parse(store.get('ceo-simulator-save-v1')).state.week,cashCase.state.week+1);
  }finally{globalThis.FormData=OriginalFormData;}
 });
